@@ -91,3 +91,16 @@ export async function updateSchedule(id:string,key:string,start:string,end:strin
  await request(p+'/values/Categories!E'+(index+2)+':G'+(index+2)+'?valueInputOption=RAW','PUT',{values:[[start,end,cents]]});
  const c=(await listCategories(id)).find(c=>c.id===key);if(!c||c.start!==start||c.end!==end||c.defaultCents!==cents)throw new Error('Schedule verification failed');
 }
+
+export type AnnualMonth={period:string;plannedIncome:number;plannedExpenses:number;actualIncome:number|null;actualExpenses:number|null;saved:number;expected:number};
+export async function loadYear(id:string,year:number):Promise<AnnualMonth[]>{
+ if(!Number.isInteger(year)||year<1900||year>9999)throw new Error('Invalid year');
+ await validateBudget(id);const categories=await listCategories(id);
+ const result=await request('/'+encodeURIComponent(id)+'/values/MonthlyBudget!A2:F?valueRenderOption=UNFORMATTED_VALUE');
+ const records=new Map<string,unknown[]>();
+ for(const r of result.values??[])if(typeof r[1]==='string'&&r[1].startsWith(year+'-'))records.set(r[1]+'|'+r[2],r);
+ for(const r of records.values())if(!categories.some(c=>c.id===r[2])||!Number.isSafeInteger(r[3])||!Number.isSafeInteger(r[4]))throw new Error('Invalid annual budget record');
+ return Array.from({length:12},(_,i)=>{const period=year+'-'+String(i+1).padStart(2,'0');let pi=0,pe=0,ai=0,ae=0,saved=0,expected=0;
+ for(const c of categories){const r=records.get(period+'|'+c.id);if(!r&&(!c.active||(c.start&&period<c.start)||(c.end&&period>c.end)))continue;expected++;const p=r?Number(r[3]):c.defaultCents;if(c.kind==='income')pi+=p;else pe+=p;if(r){saved++;if(c.kind==='income')ai+=Number(r[4]);else ae+=Number(r[4]);}}
+ return {period,plannedIncome:pi/100,plannedExpenses:pe/100,actualIncome:saved?ai/100:null,actualExpenses:saved?ae/100:null,saved,expected};});
+}
