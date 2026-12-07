@@ -37,13 +37,13 @@ async function validateBudget(id:string){
  const h=await request(p+'/values/MonthlyBudget!A1:F1');
  if(JSON.stringify(h.values?.[0])!==JSON.stringify(['id','period','category_id','planned_cents','actual_cents','updated_at']))throw new Error('Invalid budget header');
 }
-export type Category={id:string;name:string;kind:'income'|'expense';active:boolean};
+export type Category={id:string;name:string;kind:'income'|'expense';active:boolean;start:string;end:string;defaultCents:number};
 export type BudgetRow=Category & {planned:number;actual:number};
 export async function listCategories(id:string):Promise<Category[]>{
- const result=await request('/'+encodeURIComponent(id)+'/values/Categories!A1:D?valueRenderOption=UNFORMATTED_VALUE');
- if(JSON.stringify(result.values?.[0])!==JSON.stringify(['id','name','kind','active']))throw new Error('Invalid categories header');
+ const result=await request('/'+encodeURIComponent(id)+'/values/Categories!A1:G?valueRenderOption=UNFORMATTED_VALUE');
+ if(JSON.stringify(result.values?.[0]?.slice(0,4))!==JSON.stringify(['id','name','kind','active']))throw new Error('Invalid categories header');
  const seen=new Set<string>();
- return (result.values??[]).slice(1).map((r:unknown[])=>{if(typeof r[0]!=='string'||!r[0]||seen.has(r[0])||typeof r[1]!=='string'||(r[2]!=='income'&&r[2]!=='expense')||typeof r[3]!=='boolean')throw new Error('Invalid category record');seen.add(r[0]);return {id:r[0],name:r[1],kind:r[2],active:r[3]}})
+ return (result.values??[]).slice(1).map((r:unknown[])=>{if(typeof r[0]!=='string'||!r[0]||seen.has(r[0])||typeof r[1]!=='string'||(r[2]!=='income'&&r[2]!=='expense')||typeof r[3]!=='boolean')throw new Error('Invalid category record');seen.add(r[0]);return {id:r[0],name:r[1],kind:r[2],active:r[3],start:String(r[4]??''),end:String(r[5]??''),defaultCents:Number(r[6]??0)}})
 }
 export async function addCategory(id:string,name:string,kind:Category['kind']){
  name=name.trim();if(!name||name.length>100)throw new Error('Enter a category name of 1–100 characters');
@@ -59,7 +59,7 @@ export async function loadMonth(id:string,period:string):Promise<BudgetRow[]>{
  const records=new Map<string,unknown[]>();
  for(const r of result.values??[])if(r[1]===period)records.set(r[2],r);
  for(const key of records.keys())if(!categories.some(c=>c.id===key))throw new Error('Budget references missing category');
- return categories.filter(c=>c.active||records.has(c.id)).map(c=>{const r=records.get(c.id);if(r&&(!Number.isSafeInteger(r[3])||!Number.isSafeInteger(r[4])))throw new Error('Invalid stored amount');return {...c,planned:r?Number(r[3])/100:0,actual:r?Number(r[4])/100:0}})
+ return categories.filter(c=>(c.active&&(!c.start||period>=c.start)&&(!c.end||period<=c.end))||records.has(c.id)).map(c=>{const r=records.get(c.id);if(r&&(!Number.isSafeInteger(r[3])||!Number.isSafeInteger(r[4])))throw new Error('Invalid stored amount');return {...c,planned:r?Number(r[3])/100:c.defaultCents/100,actual:r?Number(r[4])/100:0}})
 }
 export async function saveMonth(id:string,period:string,rows:BudgetRow[]){
  await validateBudget(id);
@@ -79,4 +79,15 @@ export async function updateCategory(id:string,key:string,name:string,active:boo
  const row=index+2;
  await request('/'+encodeURIComponent(id)+'/values/Categories!A'+row+':D'+row+'?valueInputOption=RAW','PUT',{values:[[key,name,c.kind,active]]});
  const verified=(await listCategories(id)).find(x=>x.id===key);if(!verified||verified.name!==name||verified.active!==active)throw new Error('Category update verification failed');
+}
+
+export async function updateSchedule(id:string,key:string,start:string,end:string,amount:number){
+ const valid=(v:string)=>!v||/^\d{4}-(0[1-9]|1[0-2])$/.test(v);
+ const cents=Math.round(amount*100);
+ if(!valid(start)||!valid(end)||(start&&end&&start>end)||!Number.isSafeInteger(cents)||cents<0)throw new Error('Invalid schedule');
+ const categories=await listCategories(id);const index=categories.findIndex(c=>c.id===key);if(index<0)throw new Error('Category not found');
+ const p='/'+encodeURIComponent(id);
+ await request(p+'/values/Categories!E1:G1?valueInputOption=RAW','PUT',{values:[['start_month','end_month','default_cents']]});
+ await request(p+'/values/Categories!E'+(index+2)+':G'+(index+2)+'?valueInputOption=RAW','PUT',{values:[[start,end,cents]]});
+ const c=(await listCategories(id)).find(c=>c.id===key);if(!c||c.start!==start||c.end!==end||c.defaultCents!==cents)throw new Error('Schedule verification failed');
 }
