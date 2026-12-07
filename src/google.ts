@@ -12,7 +12,7 @@ export async function connect():Promise<void>{
 }
 export function disconnect(){const old=token;token=undefined;expires=0;if(old)identity()?.accounts.oauth2.revoke(old,()=>{})}
 async function request(path:string,method='GET',body?:unknown){if(!demoOriginAllowed()||!token||Date.now()>=expires)throw new Error('Connect Google again.');const res=await fetch('https://sheets.googleapis.com/v4/spreadsheets'+path,{method,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body),cache:'no-store'});if(!res.ok){const detail=await res.json().catch(()=>null);throw new Error('Sheets request failed ('+res.status+'): '+(detail?.error?.message??res.statusText))}return res.json()}
-export async function createDemoSheet():Promise<string>{const result=await request('','POST',{properties:{title:'Personal Finance - Synthetic Test'},sheets:[{properties:{title:'DemoBudget'}}]});return result.spreadsheetId}
+export async function createDemoSheet():Promise<string>{const result=await request('','POST',{properties:{title:'Personal Finance - Synthetic Test'},sheets:[{properties:{title:'Setup'}}]});return result.spreadsheetId}
 export type DemoRow={name:string;planned:number;actual:number};
 export async function writeDemo(id:string,rows:DemoRow[]){await request('/'+encodeURIComponent(id)+'/values/DemoBudget!A1:C5?valueInputOption=RAW','PUT',{values:[['Category','Planned','Actual'],...rows.map(r=>[r.name,r.planned,r.actual])]})}
 export async function readDemo(id:string):Promise<DemoRow[]>{const result=await request('/'+encodeURIComponent(id)+'/values/DemoBudget!A2:C5?valueRenderOption=UNFORMATTED_VALUE');return (result.values??[]).map((r:unknown[])=>{if(typeof r[0]!=='string'||typeof r[1]!=='number'||typeof r[2]!=='number'||!Number.isFinite(r[1])||!Number.isFinite(r[2]))throw new Error('Invalid demo budget row');return {name:r[0],planned:r[1],actual:r[2]}})}
@@ -50,3 +50,5 @@ export async function saveMonth(id:string,period:string,rows:DemoRow[]){
  const values=rows.map((r,i)=>{const p=Math.round(r.planned*100),a=Math.round(r.actual*100);if(!Number.isSafeInteger(p)||!Number.isSafeInteger(a)||p<0||a<0)throw new Error('Invalid amount');return [period+'-cat'+i,period,'cat'+i,p,a,new Date().toISOString()]});
  const result=await request('/'+encodeURIComponent(id)+'/values/MonthlyBudget!A1:F:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS','POST',{values});if(result.updates?.updatedRows!==4)throw new Error('Expected four saved rows');const verified=await loadMonth(id,period);if(verified.some((r,i)=>Math.round(r.planned*100)!==values[i][3]||Math.round(r.actual*100)!==values[i][4]))throw new Error('Save verification failed: spreadsheet values differ');
 }
+
+export async function verifyDatabase(id:string){await validateBudget(id);}
