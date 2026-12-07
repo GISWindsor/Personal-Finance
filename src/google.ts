@@ -37,18 +37,37 @@ async function validateBudget(id:string){
  const h=await request(p+'/values/MonthlyBudget!A1:F1');
  if(JSON.stringify(h.values?.[0])!==JSON.stringify(['id','period','category_id','planned_cents','actual_cents','updated_at']))throw new Error('Invalid budget header');
 }
-export async function loadMonth(id:string,period:string):Promise<DemoRow[]>{
- await validateBudget(id);
- const p='/'+encodeURIComponent(id);
- const result=await request(p+'/values/MonthlyBudget!A2:F?valueRenderOption=UNFORMATTED_VALUE');
- const names=['Housing','Groceries','Utilities','Debt payments'];
- return names.map((name,i)=>{const matches=(result.values??[]).filter((r:unknown[])=>r[1]===period&&r[2]==='cat'+i);const r=matches.at(-1);if(r&&(!Number.isSafeInteger(r[3])||!Number.isSafeInteger(r[4])))throw new Error('Invalid stored amount');return {name,planned:r?r[3]/100:0,actual:r?r[4]/100:0}})
+export type Category={id:string;name:string;kind:'income'|'expense';active:boolean};
+export type BudgetRow=Category & {planned:number;actual:number};
+export async function listCategories(id:string):Promise<Category[]>{
+ const result=await request('/'+encodeURIComponent(id)+'/values/Categories!A1:D?valueRenderOption=UNFORMATTED_VALUE');
+ if(JSON.stringify(result.values?.[0])!==JSON.stringify(['id','name','kind','active']))throw new Error('Invalid categories header');
+ const seen=new Set<string>();
+ return (result.values??[]).slice(1).map((r:unknown[])=>{if(typeof r[0]!=='string'||!r[0]||seen.has(r[0])||typeof r[1]!=='string'||(r[2]!=='income'&&r[2]!=='expense')||typeof r[3]!=='boolean')throw new Error('Invalid category record');seen.add(r[0]);return {id:r[0],name:r[1],kind:r[2],active:r[3]}})
 }
-export async function saveMonth(id:string,period:string,rows:DemoRow[]){
- await validateBudget(id);
- if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(period)||rows.length!==4)throw new Error('Invalid budget period or rows');
- const values=rows.map((r,i)=>{const p=Math.round(r.planned*100),a=Math.round(r.actual*100);if(!Number.isSafeInteger(p)||!Number.isSafeInteger(a)||p<0||a<0)throw new Error('Invalid amount');return [period+'-cat'+i,period,'cat'+i,p,a,new Date().toISOString()]});
- const result=await request('/'+encodeURIComponent(id)+'/values/MonthlyBudget!A1:F:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS','POST',{values});if(result.updates?.updatedRows!==4)throw new Error('Expected four saved rows');const verified=await loadMonth(id,period);if(verified.some((r,i)=>Math.round(r.planned*100)!==values[i][3]||Math.round(r.actual*100)!==values[i][4]))throw new Error('Save verification failed: spreadsheet values differ');
+export async function addCategory(id:string,name:string,kind:Category['kind']){
+ name=name.trim();if(!name||name.length>100)throw new Error('Enter a category name of 1–100 characters');
+ const categories=await listCategories(id);if(categories.some(c=>c.kind===kind&&c.name.toLowerCase()===name.toLowerCase()))throw new Error('Category already exists');
+ const key=crypto.randomUUID();
+ await request('/'+encodeURIComponent(id)+'/values/Categories!A1:D:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS','POST',{values:[[key,name,kind,true]]});
+ if(!(await listCategories(id)).some(c=>c.id===key&&c.name===name&&c.kind===kind))throw new Error('Category verification failed');
 }
-
-export async function verifyDatabase(id:string){await validateBudget(id);}
+export async function loadMonth(id:string,period:string):Promise<BudgetRow[]>{
+ await validateBudget(id);
+ const categories=await listCategories(id);
+ const result=await request('/'+encodeURIComponent(id)+'/values/MonthlyBudget!A2:F?valueRenderOption=UNFORMATTED_VALUE');
+ const records=new Map<string,unknown[]>();
+ for(const r of result.values??[])if(r[1]===period)records.set(r[2],r);
+ for(const key of records.keys())if(!categories.some(c=>c.id===key))throw new Error('Budget references missing category');
+ return categories.filter(c=>c.active||records.has(c.id)).map(c=>{const r=records.get(c.id);if(r&&(!Number.isSafeInteger(r[3])||!Number.isSafeInteger(r[4])))throw new Error('Invalid stored amount');return {...c,planned:r?Number(r[3])/100:0,actual:r?Number(r[4])/100:0}})
+}
+export async function saveMonth(id:string,period:string,rows:BudgetRow[]){
+ await validateBudget(id);
+ if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(period)||!rows.length)throw new Error('Invalid budget period or rows');
+ const categories=await listCategories(id);
+ if(new Set(rows.map(r=>r.id)).size!==rows.length||rows.some(r=>!categories.some(c=>c.id===r.id)))throw new Error('Invalid category selection');
+ const values=rows.map(r=>{const p=Math.round(r.planned*100),a=Math.round(r.actual*100);if(!Number.isSafeInteger(p)||!Number.isSafeInteger(a)||p<0||a<0)throw new Error('Invalid amount');return [period+'-'+r.id,period,r.id,p,a,new Date().toISOString()]});
+ const result=await request('/'+encodeURIComponent(id)+'/values/MonthlyBudget!A1:F:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS','POST',{values});if(result.updates?.updatedRows!==rows.length)throw new Error('Unexpected saved row count');
+ const verified=await loadMonth(id,period);if(values.some(v=>!verified.some(r=>r.id===v[2]&&Math.round(r.planned*100)===v[3]&&Math.round(r.actual*100)===v[4])))throw new Error('Save verification failed');
+}
+export async function verifyDatabase(id:string){await validateBudget(id);await listCategories(id);}
