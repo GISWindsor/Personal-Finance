@@ -71,3 +71,12 @@ export async function saveMonth(id:string,period:string,rows:BudgetRow[]){
  const verified=await loadMonth(id,period);if(values.some(v=>!verified.some(r=>r.id===v[2]&&Math.round(r.planned*100)===v[3]&&Math.round(r.actual*100)===v[4])))throw new Error('Save verification failed');
 }
 export async function verifyDatabase(id:string){await validateBudget(id);await listCategories(id);}
+
+export async function updateCategory(id:string,key:string,name:string,active:boolean){
+ name=name.trim();if(!name||name.length>100)throw new Error('Enter a category name of 1–100 characters');
+ const categories=await listCategories(id);const index=categories.findIndex(c=>c.id===key);if(index<0)throw new Error('Category not found');
+ const c=categories[index];if(categories.some(x=>x.id!==key&&x.kind===c.kind&&x.name.toLowerCase()===name.toLowerCase()))throw new Error('Category already exists');
+ const row=index+2;
+ await request('/'+encodeURIComponent(id)+'/values/Categories!A'+row+':D'+row+'?valueInputOption=RAW','PUT',{values:[[key,name,c.kind,active]]});
+ const verified=(await listCategories(id)).find(x=>x.id===key);if(!verified||verified.name!==name||verified.active!==active)throw new Error('Category update verification failed');
+}
