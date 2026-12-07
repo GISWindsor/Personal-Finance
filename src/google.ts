@@ -104,3 +104,18 @@ export async function loadYear(id:string,year:number):Promise<AnnualMonth[]>{
  for(const c of categories){const r=records.get(period+'|'+c.id);if(!r&&(!c.active||(c.start&&period<c.start)||(c.end&&period>c.end)))continue;expected++;const p=r?Number(r[3]):c.defaultCents;if(c.kind==='income')pi+=p;else pe+=p;if(r){saved++;if(c.kind==='income')ai+=Number(r[4]);else ae+=Number(r[4]);}}
  return {period,plannedIncome:pi/100,plannedExpenses:pe/100,actualIncome:saved?ai/100:null,actualExpenses:saved?ae/100:null,saved,expected};});
 }
+
+export async function loadMinimums(id:string):Promise<Record<string,number>>{
+ const p='/'+encodeURIComponent(id);const info=await request(p+'?fields=sheets.properties.title');
+ if(!(info.sheets??[]).some((s:{properties:{title:string}})=>s.properties.title==='MinimumBudget'))return {};
+ const result=await request(p+'/values/MinimumBudget!A1:B?valueRenderOption=UNFORMATTED_VALUE');
+ if(JSON.stringify(result.values?.[0])!==JSON.stringify(['category_id','minimum_cents']))throw new Error('Invalid minimum budget header');
+ const out:Record<string,number>=Object.create(null);for(const r of (result.values??[]).slice(1)){if(typeof r[0]!=='string'||!Number.isSafeInteger(r[1])||r[1]<0)throw new Error('Invalid minimum amount');out[r[0]]=r[1]/100;}return out;
+}
+export async function saveMinimums(id:string,amounts:Record<string,number>){
+ const p='/'+encodeURIComponent(id);const categories=await listCategories(id);const values=Object.entries(amounts).map(([key,v])=>{const cents=Math.round(v*100);if(!categories.some(c=>c.id===key&&c.kind==='expense')||!Number.isSafeInteger(cents)||cents<0)throw new Error('Invalid minimum expense');return [key,cents]});
+ const info=await request(p+'?fields=sheets.properties.title');if(!(info.sheets??[]).some((s:{properties:{title:string}})=>s.properties.title==='MinimumBudget'))await request(p+':batchUpdate','POST',{requests:[{addSheet:{properties:{title:'MinimumBudget'}}}]});
+ await request(p+'/values/MinimumBudget!A1:B1?valueInputOption=RAW','PUT',{values:[['category_id','minimum_cents']]});
+ if(values.length)await request(p+'/values/MinimumBudget!A1:B:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS','POST',{values});
+ const verified=await loadMinimums(id);if(values.some(([k,v])=>Math.round(verified[String(k)]*100)!==v))throw new Error('Minimum budget verification failed');
+}
