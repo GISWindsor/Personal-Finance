@@ -188,3 +188,23 @@ export async function deleteMonthRecord(id:string,period:string,key:string){
  await removeRows(id,await deletionRows(id,'MonthlyBudget',match));
  if((await deletionRows(id,'MonthlyBudget',match)).length)throw new Error('Month record deletion verification failed');
 }
+
+export type Promotion={id:string;debtId:string;name:string;balance:number;expiry:string;kind:'zero'|'deferred';apr:number;accrued:number};
+const promoHeader=['id','debt_id','name','balance_cents','expiry_month','kind','apr','accrued_cents'];
+export async function loadPromotions(id:string):Promise<Promotion[]>{
+ const p='/'+encodeURIComponent(id),info=await request(p+'?fields=sheets.properties.title');
+ if(!(info.sheets??[]).some((s:{properties:{title:string}})=>s.properties.title==='Promotions'))return [];
+ const v=await request(p+'/values/Promotions!A1:H?valueRenderOption=UNFORMATTED_VALUE');
+ if(JSON.stringify(v.values?.[0])!==JSON.stringify(promoHeader))throw new Error('Invalid promotions header');
+ const out=new Map<string,Promotion>();for(const r of (v.values??[]).slice(1)){if(typeof r[0]!=='string'||typeof r[1]!=='string'||typeof r[2]!=='string'||!Number.isSafeInteger(r[3])||r[3]<0||!/^\d{4}-(0[1-9]|1[0-2])$/.test(r[4])||!['zero','deferred'].includes(r[5])||typeof r[6]!=='number'||!Number.isFinite(r[6])||r[6]<0||!Number.isSafeInteger(r[7])||r[7]<0)throw new Error('Invalid promotion record');out.set(r[0],{id:r[0],debtId:r[1],name:r[2],balance:r[3]/100,expiry:r[4],kind:r[5],apr:r[6],accrued:r[7]/100})}return [...out.values()];
+}
+export async function savePromotion(id:string,d:Promotion){
+ const debts=await loadDebts(id),all=await loadPromotions(id),parent=debts.find(x=>x.id===d.debtId),balance=Math.round(d.balance*100),accrued=Math.round(d.accrued*100);
+ if(!parent||!d.name.trim()||!Number.isSafeInteger(balance)||balance<=0||!Number.isSafeInteger(accrued)||accrued<0||!Number.isFinite(d.apr)||d.apr<0||d.apr>1000||!/^\d{4}-(0[1-9]|1[0-2])$/.test(d.expiry)||!['zero','deferred'].includes(d.kind))throw new Error('Invalid promotional financing details');
+ if(balance+all.filter(x=>x.debtId===d.debtId&&x.id!==d.id).reduce((s,x)=>s+Math.round(x.balance*100),0)>Math.round(parent.balance*100))throw new Error('Promotional balances exceed the account balance');
+ const p='/'+encodeURIComponent(id),info=await request(p+'?fields=sheets.properties.title');
+ if(!(info.sheets??[]).some((s:{properties:{title:string}})=>s.properties.title==='Promotions')){await request(p+':batchUpdate','POST',{requests:[{addSheet:{properties:{title:'Promotions'}}}]});await request(p+'/values/Promotions!A1:H1?valueInputOption=RAW','PUT',{values:[promoHeader]});}
+ await request(p+'/values/Promotions!A1:H:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS','POST',{values:[[d.id,d.debtId,d.name.trim(),balance,d.expiry,d.kind,d.apr,d.kind==='deferred'?accrued:0]]});
+ const v=(await loadPromotions(id)).find(x=>x.id===d.id);if(!v||v.balance!==balance/100||v.expiry!==d.expiry||v.debtId!==d.debtId||v.name!==d.name.trim()||v.kind!==d.kind||v.apr!==d.apr||v.accrued!==(d.kind==='deferred'?accrued/100:0))throw new Error('Promotion verification failed');
+}
+export async function deletePromotion(id:string,key:string){const match=(r:unknown[])=>r[0]===key;await removeRows(id,await deletionRows(id,'Promotions',match));if((await deletionRows(id,'Promotions',match)).length)throw new Error('Promotion deletion verification failed');}
