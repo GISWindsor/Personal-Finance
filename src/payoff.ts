@@ -24,36 +24,37 @@ export function simulate(debts:Debt[],budget:number,strategy:Strategy,order:stri
  }
  const complete=ds.every(d=>!d.cents);
  if(!complete&&!warning)warning='Debt remains after the 600-month projection limit.';
- return {initial:initial/100,months,totalInterest:totalInterest/100,totalPaid:totalPaid/100,complete,warning,debts:ds.map(d=>({id:d.id,name:d.name,interest:d.interest/100,paid:d.paid/100,finish:d.finish,balance:d.cents/100}))};
+ return {promotionResults:[] as {id:string;name:string;account:string;expiry:string;finish:string;missed:boolean;waived:number;charged:number;pending:number;balance:number}[],initial:initial/100,months,totalInterest:totalInterest/100,totalPaid:totalPaid/100,complete,warning,debts:ds.map(d=>({id:d.id,name:d.name,interest:d.interest/100,paid:d.paid/100,finish:d.finish,balance:d.cents/100}))};
 }
 
 function simulatePromotional(debts:Debt[],budget:number,strategy:Strategy,order:string[],start:string,promotions:Promotion[]){
  const cap=Math.round(budget*100);if(!Number.isSafeInteger(cap)||cap<0||!/^\d{4}-(0[1-9]|1[0-2])$/.test(start))throw new Error('Invalid budget or start month');
  const ds=debts.filter(d=>d.active&&d.balance>0).map(d=>({...d,cents:Math.round(d.balance*100),min:Math.round(d.minimum*100),interest:0,paid:0,finish:''}));
- const parts=ds.flatMap(d=>{const ps=promotions.filter(p=>p.debtId===d.id),regular=d.cents-ps.reduce((a,p)=>a+Math.round(p.balance*100),0);if(regular<0)throw new Error('Promotions exceed account balance');return [{key:d.id,parent:d.id,name:d.name,cents:regular,apr:d.apr,expiry:'',kind:'standard',accrued:0,finish:'',missed:false},...ps.map(p=>({key:p.id,parent:d.id,name:p.name,cents:Math.round(p.balance*100),apr:p.apr,expiry:p.expiry,kind:p.kind,accrued:Math.round(p.accrued*100),finish:'',missed:false}))]});
+ const parts=ds.flatMap(d=>{const ps=promotions.filter(p=>p.debtId===d.id),regular=d.cents-ps.reduce((a,p)=>a+Math.round(p.balance*100),0);if(regular<0)throw new Error('Promotions exceed account balance');return [{key:d.id,parent:d.id,name:d.name,cents:regular,apr:d.apr,expiry:'',kind:'standard',accrued:0,finish:'',missed:false,waived:0,charged:0},...ps.map(p=>({key:p.id,parent:d.id,name:p.name,cents:Math.round(p.balance*100),apr:p.apr,expiry:p.expiry,kind:p.kind,accrued:Math.round(p.accrued*100),finish:'',missed:false,waived:0,charged:0}))]});
  const initial=ds.reduce((a,d)=>a+d.cents,0),months:{period:string;payment:number;interest:number;balance:number;details:{name:string;payment:number;interest:number;balance:number}[]}[]=[];
  let warning='',totalInterest=0,totalPaid=0;const [year,month]=start.split('-').map(Number);
  const rank=(id:string)=>{const i=order.indexOf(id);return i<0?order.length:i};
  for(let i=0;i<600&&parts.some(p=>p.cents>0);i++){
  const period=(year+Math.floor((month-1+i)/12))+'-'+String((month-1+i)%12+1).padStart(2,'0');
+ const chargedBefore=parts.map(p=>p.charged),waivedBefore=parts.map(p=>p.waived);
  const old=parts.map(p=>p.cents),shadow=parts.map(p=>p.accrued),missed=parts.map(p=>p.missed);
- const ints=parts.map(p=>{if(!p.cents)return 0;const active=p.expiry&&period<=p.expiry;if(active){if(p.kind==='deferred')p.accrued+=Math.round(p.cents*p.apr/1200);return 0}let charge=0;if(p.expiry&&!p.missed){p.missed=true;if(p.kind==='deferred'){charge=p.accrued;p.accrued=0}}return charge+Math.round((p.cents+charge)*p.apr/1200)});
+ const ints=parts.map(p=>{if(!p.cents)return 0;const active=p.expiry&&period<=p.expiry;if(active){if(p.kind==='deferred')p.accrued+=Math.round(p.cents*p.apr/1200);return 0}let charge=0;if(p.expiry&&!p.missed){p.missed=true;if(p.kind==='deferred'){charge=p.accrued;p.charged+=charge;p.accrued=0}}return charge+Math.round((p.cents+charge)*p.apr/1200)});
  parts.forEach((p,j)=>p.cents+=ints[j]);
  const minimums=ds.map(d=>Math.min(d.min,parts.filter(p=>p.parent===d.id).reduce((a,p)=>a+p.cents,0)));
- if(minimums.reduce((a,v)=>a+v,0)>cap){parts.forEach((p,j)=>{p.cents=old[j];p.accrued=shadow[j];p.missed=missed[j]});warning='Payment budget below required minimums in '+period;break}
+ if(minimums.reduce((a,v)=>a+v,0)>cap){parts.forEach((p,j)=>{p.cents=old[j];p.accrued=shadow[j];p.missed=missed[j];p.charged=chargedBefore[j];p.waived=waivedBefore[j]});warning='Payment budget below required minimums in '+period;break}
  const paid=parts.map(()=>0);let extra=cap;
  const effective=(p:typeof parts[number])=>p.expiry&&period<=p.expiry?0:p.apr;
  const sorted=parts.map((p,j)=>({p,j})).sort((a,b)=>{if(strategy==='deadline'){const ae=a.p.expiry&&period<=a.p.expiry?a.p.expiry:'9999-12',be=b.p.expiry&&period<=b.p.expiry?b.p.expiry:'9999-12';return ae.localeCompare(be)||effective(b.p)-effective(a.p)}if(strategy==='custom')return rank(a.p.parent)-rank(b.p.parent)||effective(b.p)-effective(a.p);if(strategy==='snowball')return a.p.cents-b.p.cents||effective(b.p)-effective(a.p);return effective(b.p)-effective(a.p)});
  function allocate(j:number,amount:number){const v=Math.min(amount,parts[j].cents,extra);parts[j].cents-=v;paid[j]+=v;extra-=v;return v}
  ds.forEach((d,k)=>{let left=minimums[k];for(const {p,j} of sorted)if(p.parent===d.id&&left>0)left-=allocate(j,left)});
  if(strategy==='deadline')for(const {p,j} of sorted)if(p.expiry&&period<=p.expiry&&p.cents){const [ey,em]=p.expiry.split('-').map(Number),[cy,cm]=period.split('-').map(Number),remaining=(ey-cy)*12+em-cm+1;allocate(j,Math.max(0,Math.ceil((p.cents+paid[j])/remaining)-paid[j]))}
- for(const {j} of sorted)allocate(j,extra);
- parts.forEach((p,j)=>{if(!p.cents){if(old[j]>0&&!p.finish)p.finish=period;p.accrued=0}else if(p.expiry===period&&!p.missed){p.missed=true;if(p.kind==='deferred'){p.cents+=p.accrued;ints[j]+=p.accrued;p.accrued=0}}});
+ for(const {j} of (strategy==='deadline'?[...sorted].sort((a,b)=>effective(b.p)-effective(a.p)):sorted))allocate(j,extra);
+ parts.forEach((p,j)=>{if(!p.cents){if(old[j]>0&&!p.finish)p.finish=period;p.waived+=p.accrued;p.accrued=0}else if(p.expiry===period&&!p.missed){p.missed=true;if(p.kind==='deferred'){p.cents+=p.accrued;ints[j]+=p.accrued;p.charged+=p.accrued;p.accrued=0}}});
  const details=ds.map(d=>{const indices=parts.map((p,j)=>p.parent===d.id?j:-1).filter(j=>j>=0),payment=indices.reduce((a,j)=>a+paid[j],0),interest=indices.reduce((a,j)=>a+ints[j],0);d.cents=indices.reduce((a,j)=>a+parts[j].cents,0);d.paid+=payment;d.interest+=interest;if(!d.cents&&!d.finish)d.finish=period;return {name:d.name,payment:payment/100,interest:interest/100,balance:d.cents/100}});
  const payment=paid.reduce((a,v)=>a+v,0),interest=ints.reduce((a,v)=>a+v,0),balance=parts.reduce((a,p)=>a+p.cents,0);totalInterest+=interest;totalPaid+=payment;months.push({period,payment:payment/100,interest:interest/100,balance:balance/100,details});
  if(!payment&&balance){warning='No payments allocated; projection stopped.';break}
  }
  const complete=parts.every(p=>!p.cents);if(!complete&&!warning)warning='Debt remains after projection limit.';
  const alerts=parts.filter(p=>p.expiry&&(p.missed||!p.finish)).map(p=>p.name+': '+(p.missed?'promotional deadline missed':'payoff deadline not confirmed'));
- return {initial:initial/100,months,totalInterest:totalInterest/100,totalPaid:totalPaid/100,complete,warning:[warning,...alerts].filter(Boolean).join(' · '),debts:ds.map(d=>({id:d.id,name:d.name,interest:d.interest/100,paid:d.paid/100,finish:d.finish,balance:d.cents/100}))};
+ return {promotionResults:parts.filter(p=>p.expiry).map(p=>({id:p.key,name:p.name,account:ds.find(d=>d.id===p.parent)?.name??'',expiry:p.expiry,finish:p.finish,missed:p.missed,waived:p.waived/100,charged:p.charged/100,pending:p.accrued/100,balance:p.cents/100})),initial:initial/100,months,totalInterest:totalInterest/100,totalPaid:totalPaid/100,complete,warning:[warning,...alerts].filter(Boolean).join(' · '),debts:ds.map(d=>({id:d.id,name:d.name,interest:d.interest/100,paid:d.paid/100,finish:d.finish,balance:d.cents/100}))};
 }
