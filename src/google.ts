@@ -38,7 +38,7 @@ async function validateBudget(id:string){
  if(JSON.stringify(h.values?.[0])!==JSON.stringify(['id','period','category_id','planned_cents','actual_cents','updated_at']))throw new Error('Invalid budget header');
 }
 export type Category={id:string;name:string;kind:'income'|'expense';active:boolean;start:string;end:string;defaultCents:number};
-export type BudgetRow=Category & {planned:number;actual:number};
+export type BudgetRow=Category & {planned:number;actual:number;hidden?:boolean};
 export async function listCategories(id:string):Promise<Category[]>{
  const result=await request('/'+encodeURIComponent(id)+'/values/Categories!A1:G?valueRenderOption=UNFORMATTED_VALUE');
  if(JSON.stringify(result.values?.[0]?.slice(0,4))!==JSON.stringify(['id','name','kind','active']))throw new Error('Invalid categories header');
@@ -56,10 +56,11 @@ export async function loadMonth(id:string,period:string):Promise<BudgetRow[]>{
  await validateBudget(id);
  const categories=await listCategories(id);
  const result=await request('/'+encodeURIComponent(id)+'/values/MonthlyBudget!A2:F?valueRenderOption=UNFORMATTED_VALUE');
+ const hidden=await loadVisibility(id);
  const records=new Map<string,unknown[]>();
  for(const r of result.values??[])if(r[1]===period)records.set(r[2],r);
  for(const key of records.keys())if(!categories.some(c=>c.id===key))throw new Error('Budget references missing category');
- return categories.filter(c=>(c.active&&(!c.start||period>=c.start)&&(!c.end||period<=c.end))||records.has(c.id)).map(c=>{const r=records.get(c.id);if(r&&(!Number.isSafeInteger(r[3])||!Number.isSafeInteger(r[4])))throw new Error('Invalid stored amount');return {...c,planned:r?Number(r[3])/100:c.defaultCents/100,actual:r?Number(r[4])/100:0}})
+ return categories.filter(c=>(c.active&&(!c.start||period>=c.start)&&(!c.end||period<=c.end))||records.has(c.id)).map(c=>{const r=records.get(c.id);if(r&&(!Number.isSafeInteger(r[3])||!Number.isSafeInteger(r[4])))throw new Error('Invalid stored amount');return {...c,hidden:!!hidden.get(period+'|'+c.id),planned:r?Number(r[3])/100:c.defaultCents/100,actual:r?Number(r[4])/100:0}})
 }
 export async function saveMonth(id:string,period:string,rows:BudgetRow[]){
  await validateBudget(id);
@@ -118,4 +119,19 @@ export async function saveMinimums(id:string,amounts:Record<string,number>){
  await request(p+'/values/MinimumBudget!A1:B1?valueInputOption=RAW','PUT',{values:[['category_id','minimum_cents']]});
  if(values.length)await request(p+'/values/MinimumBudget!A1:B:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS','POST',{values});
  const verified=await loadMinimums(id);if(values.some(([k,v])=>Math.round(verified[String(k)]*100)!==v))throw new Error('Minimum budget verification failed');
+}
+
+async function loadVisibility(id:string):Promise<Map<string,boolean>>{
+ const p='/'+encodeURIComponent(id);const info=await request(p+'?fields=sheets.properties.title');const out=new Map<string,boolean>();
+ if(!(info.sheets??[]).some((s:{properties:{title:string}})=>s.properties.title==='MonthVisibility'))return out;
+ const result=await request(p+'/values/MonthVisibility!A1:C?valueRenderOption=UNFORMATTED_VALUE');
+ if(JSON.stringify(result.values?.[0])!==JSON.stringify(['period','category_id','hidden']))throw new Error('Invalid visibility header');
+ for(const r of (result.values??[]).slice(1)){if(typeof r[0]!=='string'||typeof r[1]!=='string'||typeof r[2]!=='boolean')throw new Error('Invalid visibility record');out.set(r[0]+'|'+r[1],r[2]);}return out;
+}
+export async function setMonthVisibility(id:string,period:string,key:string,hidden:boolean){
+ if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(period)||!(await listCategories(id)).some(c=>c.id===key))throw new Error('Invalid month or category');
+ const p='/'+encodeURIComponent(id);const info=await request(p+'?fields=sheets.properties.title');
+ if(!(info.sheets??[]).some((s:{properties:{title:string}})=>s.properties.title==='MonthVisibility')){await request(p+':batchUpdate','POST',{requests:[{addSheet:{properties:{title:'MonthVisibility'}}}]});await request(p+'/values/MonthVisibility!A1:C1?valueInputOption=RAW','PUT',{values:[['period','category_id','hidden']]});}
+ await request(p+'/values/MonthVisibility!A1:C:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS','POST',{values:[[period,key,hidden]]});
+ if((await loadVisibility(id)).get(period+'|'+key)!==hidden)throw new Error('Visibility verification failed');
 }
