@@ -150,6 +150,7 @@ export async function loadDebts(id:string):Promise<Debt[]>{
 export async function saveDebt(id:string,d:Debt){
  const balance=Math.round(d.balance*100),minimum=Math.round(d.minimum*100),name=d.name.trim();
  if(!name||name.length>100||!Number.isSafeInteger(balance)||balance<0||!Number.isSafeInteger(minimum)||minimum<0||!Number.isFinite(d.apr)||d.apr<0||d.apr>1000)throw new Error('Invalid debt details');
+ if((await loadPromotions(id)).filter(x=>x.debtId===d.id).reduce((s,x)=>s+Math.round(x.balance*100),0)>balance)throw new Error('Balance cannot be below promotional balances');
  const existing=await loadDebts(id);if(existing.some(x=>x.id!==d.id&&x.name.toLowerCase()===name.toLowerCase()))throw new Error('Debt name already exists');
  const p='/'+encodeURIComponent(id);const info=await request(p+'?fields=sheets.properties.title');
  if(!(info.sheets??[]).some((s:{properties:{title:string}})=>s.properties.title==='Debts')){await request(p+':batchUpdate','POST',{requests:[{addSheet:{properties:{title:'Debts'}}}]});await request(p+'/values/Debts!A1:F1?valueInputOption=RAW','PUT',{values:[debtHeader]});}
@@ -167,6 +168,7 @@ async function deletionRows(id:string,title:string,match:(r:unknown[])=>boolean)
 }
 async function removeRows(id:string,rows:unknown[]){if(rows.length)await request('/'+encodeURIComponent(id)+':batchUpdate','POST',{requests:rows});}
 export async function deleteDebt(id:string,key:string){
+ if((await loadPromotions(id)).some(x=>x.debtId===key))throw new Error('Delete associated promotions before deleting this debt');
  const match=(r:unknown[])=>r[0]===key;
  await removeRows(id,await deletionRows(id,'Debts',match));
  if((await deletionRows(id,'Debts',match)).length)throw new Error('Debt deletion verification failed');
