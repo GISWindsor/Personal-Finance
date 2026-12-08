@@ -135,3 +135,24 @@ export async function setMonthVisibility(id:string,period:string,key:string,hidd
  await request(p+'/values/MonthVisibility!A1:C:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS','POST',{values:[[period,key,hidden]]});
  if((await loadVisibility(id)).get(period+'|'+key)!==hidden)throw new Error('Visibility verification failed');
 }
+
+export type Debt={id:string;name:string;balance:number;apr:number;minimum:number;active:boolean};
+const debtHeader=['id','name','balance_cents','apr_percent','minimum_cents','active'];
+export async function loadDebts(id:string):Promise<Debt[]>{
+ const p='/'+encodeURIComponent(id);const info=await request(p+'?fields=sheets.properties.title');
+ if(!(info.sheets??[]).some((s:{properties:{title:string}})=>s.properties.title==='Debts'))return [];
+ const result=await request(p+'/values/Debts!A1:F?valueRenderOption=UNFORMATTED_VALUE');
+ if(JSON.stringify(result.values?.[0])!==JSON.stringify(debtHeader))throw new Error('Invalid debt header');
+ const records=new Map<string,Debt>();for(const r of (result.values??[]).slice(1)){
+ if(typeof r[0]!=='string'||typeof r[1]!=='string'||!Number.isSafeInteger(r[2])||r[2]<0||typeof r[3]!=='number'||!Number.isFinite(r[3])||r[3]<0||!Number.isSafeInteger(r[4])||r[4]<0||typeof r[5]!=='boolean')throw new Error('Invalid debt record');
+ records.set(r[0],{id:r[0],name:r[1],balance:r[2]/100,apr:r[3],minimum:r[4]/100,active:r[5]});}return [...records.values()];
+}
+export async function saveDebt(id:string,d:Debt){
+ const balance=Math.round(d.balance*100),minimum=Math.round(d.minimum*100),name=d.name.trim();
+ if(!name||name.length>100||!Number.isSafeInteger(balance)||balance<0||!Number.isSafeInteger(minimum)||minimum<0||!Number.isFinite(d.apr)||d.apr<0||d.apr>1000)throw new Error('Invalid debt details');
+ const existing=await loadDebts(id);if(existing.some(x=>x.id!==d.id&&x.name.toLowerCase()===name.toLowerCase()))throw new Error('Debt name already exists');
+ const p='/'+encodeURIComponent(id);const info=await request(p+'?fields=sheets.properties.title');
+ if(!(info.sheets??[]).some((s:{properties:{title:string}})=>s.properties.title==='Debts')){await request(p+':batchUpdate','POST',{requests:[{addSheet:{properties:{title:'Debts'}}}]});await request(p+'/values/Debts!A1:F1?valueInputOption=RAW','PUT',{values:[debtHeader]});}
+ await request(p+'/values/Debts!A1:F:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS','POST',{values:[[d.id,name,balance,d.apr,minimum,d.active]]});
+ const v=(await loadDebts(id)).find(x=>x.id===d.id);if(!v||v.name!==name||v.balance!==balance/100||v.minimum!==minimum/100||v.apr!==d.apr||v.active!==d.active)throw new Error('Debt verification failed');
+}
