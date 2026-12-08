@@ -171,11 +171,17 @@ export async function deleteDebt(id:string,key:string){
  await removeRows(id,await deletionRows(id,'Debts',match));
  if((await deletionRows(id,'Debts',match)).length)throw new Error('Debt deletion verification failed');
 }
-export async function deleteCategory(id:string,key:string){
+export async function categoryDependencies(id:string,key:string){
  const checks:[string,number][]=[['MonthlyBudget',2],['MinimumBudget',0],['MonthVisibility',1]];
- for(const [title,col] of checks)if((await deletionRows(id,title,r=>r[col]===key)).length)throw new Error('Category has saved records in '+title+'. Archive it instead.');
- await removeRows(id,await deletionRows(id,'Categories',r=>r[0]===key));
- if((await listCategories(id)).some(c=>c.id===key))throw new Error('Category deletion verification failed');
+ return Promise.all(checks.map(async ([title,col])=>({title,count:(await deletionRows(id,title,r=>r[col]===key)).length})));
+}
+export async function deleteCategory(id:string,key:string,cascade=false){
+ const checks:[string,number][]=[['MonthlyBudget',2],['MinimumBudget',0],['MonthVisibility',1]];
+ const dependencies=(await Promise.all(checks.map(([title,col])=>deletionRows(id,title,r=>r[col]===key)))).flat();
+ if(dependencies.length&&!cascade)throw new Error('Category has saved dependencies. Confirm deletion of all associated records.');
+ const category=await deletionRows(id,'Categories',r=>r[0]===key);
+ await removeRows(id,[...dependencies,...category]);
+ if((await listCategories(id)).some(c=>c.id===key)||(await categoryDependencies(id,key)).some(d=>d.count))throw new Error('Category deletion verification failed');
 }
 export async function deleteMonthRecord(id:string,period:string,key:string){
  const match=(r:unknown[])=>r[1]===period&&r[2]===key;
