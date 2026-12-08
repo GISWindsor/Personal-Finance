@@ -156,3 +156,29 @@ export async function saveDebt(id:string,d:Debt){
  await request(p+'/values/Debts!A1:F:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS','POST',{values:[[d.id,name,balance,d.apr,minimum,d.active]]});
  const v=(await loadDebts(id)).find(x=>x.id===d.id);if(!v||v.name!==name||v.balance!==balance/100||v.minimum!==minimum/100||v.apr!==d.apr||v.active!==d.active)throw new Error('Debt verification failed');
 }
+
+async function deletionRows(id:string,title:string,match:(r:unknown[])=>boolean){
+ const p='/'+encodeURIComponent(id),info=await request(p+'?fields=sheets.properties(sheetId,title)');
+ const sheet=(info.sheets??[]).find((s:{properties:{title:string}})=>s.properties.title===title);
+ if(!sheet)return [];
+ const result=await request(p+'/values/'+title+'!A2:G?valueRenderOption=UNFORMATTED_VALUE');
+ const rows:unknown[][]=result.values??[];
+ return rows.map((r,i)=>({r,i})).filter(x=>match(x.r)).reverse().map(x=>({deleteDimension:{range:{sheetId:sheet.properties.sheetId,dimension:'ROWS',startIndex:x.i+1,endIndex:x.i+2}}}));
+}
+async function removeRows(id:string,rows:unknown[]){if(rows.length)await request('/'+encodeURIComponent(id)+':batchUpdate','POST',{requests:rows});}
+export async function deleteDebt(id:string,key:string){
+ const match=(r:unknown[])=>r[0]===key;
+ await removeRows(id,await deletionRows(id,'Debts',match));
+ if((await deletionRows(id,'Debts',match)).length)throw new Error('Debt deletion verification failed');
+}
+export async function deleteCategory(id:string,key:string){
+ const checks:[string,number][]=[['MonthlyBudget',2],['MinimumBudget',0],['MonthVisibility',1]];
+ for(const [title,col] of checks)if((await deletionRows(id,title,r=>r[col]===key)).length)throw new Error('Category has saved records in '+title+'. Archive it instead.');
+ await removeRows(id,await deletionRows(id,'Categories',r=>r[0]===key));
+ if((await listCategories(id)).some(c=>c.id===key))throw new Error('Category deletion verification failed');
+}
+export async function deleteMonthRecord(id:string,period:string,key:string){
+ const match=(r:unknown[])=>r[1]===period&&r[2]===key;
+ await removeRows(id,await deletionRows(id,'MonthlyBudget',match));
+ if((await deletionRows(id,'MonthlyBudget',match)).length)throw new Error('Month record deletion verification failed');
+}
