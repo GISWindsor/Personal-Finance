@@ -350,3 +350,42 @@ export async function saveIncomeActual(id:string,period:string,key:string,amount
  const row=(await loadMonth(id,period)).find(r=>r.id===key&&r.kind==='income');if(!row)throw new Error('Income source unavailable for this month');
  await saveMonth(id,period,[{...row,actual:amount}]);
 }
+
+export type Asset={id:string;name:string;kind:string;liquid:boolean;active:boolean};
+export type AssetValue={id:string;assetId:string;date:string;amount:number};
+const assetHeader=['id','name','kind','liquid','active'],valueHeader=['id','asset_id','date','amount_cents'];
+async function optionalTable(id:string,title:string,header:string[]){
+ const p='/'+encodeURIComponent(id),info=await request(p+'?fields=sheets.properties.title');
+ if(!(info.sheets??[]).some((s:{properties:{title:string}})=>s.properties.title===title))return [];
+ const result=await request(p+'/values/'+title+'!A1:'+String.fromCharCode(64+header.length)+'?valueRenderOption=UNFORMATTED_VALUE');
+ if(JSON.stringify(result.values?.[0])!==JSON.stringify(header))throw new Error('Invalid '+title+' header');
+ return (result.values??[]).slice(1) as unknown[][];
+}
+async function ensureAssetTable(id:string,title:string,header:string[]){
+ const p='/'+encodeURIComponent(id),info=await request(p+'?fields=sheets.properties.title');
+ if(!(info.sheets??[]).some((s:{properties:{title:string}})=>s.properties.title===title)){await request(p+':batchUpdate','POST',{requests:[{addSheet:{properties:{title}}}]});await request(p+'/values/'+title+'!A1?valueInputOption=RAW','PUT',{values:[header]})}
+}
+export async function loadAssets(id:string):Promise<Asset[]>{
+ const rows=await optionalTable(id,'Assets',assetHeader),out=new Map<string,Asset>();
+ for(const r of rows){if(typeof r[0]!=='string'||typeof r[1]!=='string'||typeof r[2]!=='string'||typeof r[3]!=='boolean'||typeof r[4]!=='boolean')throw new Error('Invalid asset record');out.set(r[0],{id:r[0],name:r[1],kind:r[2],liquid:r[3],active:r[4]})}return [...out.values()];
+}
+export async function loadAssetValues(id:string):Promise<AssetValue[]>{
+ const rows=await optionalTable(id,'AssetValues',valueHeader),out=new Map<string,AssetValue>();
+ for(const r of rows){if(typeof r[0]!=='string'||typeof r[1]!=='string'||typeof r[2]!=='string'||!Number.isSafeInteger(r[3])||Number(r[3])<0)throw new Error('Invalid asset valuation');out.set(r[1]+'|'+r[2],{id:r[0],assetId:r[1],date:r[2],amount:Number(r[3])/100})}return [...out.values()];
+}
+export async function saveAsset(id:string,a:Asset){
+ if(!a.name.trim()||!a.kind.trim())throw new Error('Enter an asset name and type');
+ if((await loadAssets(id)).some(x=>x.id!==a.id&&x.name.toLowerCase()===a.name.trim().toLowerCase()))throw new Error('Asset name already exists');
+ await ensureAssetTable(id,'Assets',assetHeader);await request('/'+encodeURIComponent(id)+'/values/Assets!A1:E:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS','POST',{values:[[a.id,a.name.trim(),a.kind.trim(),a.liquid,a.active]]});
+ const check=(await loadAssets(id)).find(x=>x.id===a.id);if(!check||check.name!==a.name.trim()||check.kind!==a.kind.trim()||check.active!==a.active||check.liquid!==a.liquid)throw new Error('Asset verification failed');
+}
+export async function saveAssetValue(id:string,v:AssetValue){
+ const cents=Math.round(v.amount*100);if(!/^\d{4}-\d{2}-\d{2}$/.test(v.date)||!Number.isFinite(Date.parse(v.date))||new Date(v.date).toISOString().slice(0,10)!==v.date||!Number.isSafeInteger(cents)||cents<0)throw new Error('Invalid valuation date or amount');
+ if(!(await loadAssets(id)).some(a=>a.id===v.assetId))throw new Error('Asset not found');
+ await ensureAssetTable(id,'AssetValues',valueHeader);await request('/'+encodeURIComponent(id)+'/values/AssetValues!A1:D:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS','POST',{values:[[v.id,v.assetId,v.date,cents]]});
+ if(!(await loadAssetValues(id)).some(x=>x.assetId===v.assetId&&x.date===v.date&&x.amount===cents/100))throw new Error('Valuation verification failed');
+}
+export function assetSummary(assets:Asset[],values:AssetValue[],date:string){
+ const rows=assets.filter(a=>a.active).map(a=>({...a,value:values.filter(v=>v.assetId===a.id&&v.date<=date).sort((a,b)=>b.date.localeCompare(a.date))[0]}));
+ return {rows,total:rows.reduce((s,a)=>s+(a.value?.amount??0),0),liquid:rows.reduce((s,a)=>s+(a.liquid?a.value?.amount??0:0),0),missing:rows.filter(a=>!a.value).length};
+}
