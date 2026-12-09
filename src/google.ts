@@ -210,3 +210,26 @@ export async function savePromotion(id:string,d:Promotion){
  const v=(await loadPromotions(id)).find(x=>x.id===d.id);if(!v||v.balance!==balance/100||v.expiry!==d.expiry||v.debtId!==d.debtId||v.name!==d.name.trim()||v.kind!==d.kind||v.apr!==d.apr||v.accrued!==(d.kind==='deferred'?accrued/100:0))throw new Error('Promotion verification failed');
 }
 export async function deletePromotion(id:string,key:string){const match=(r:unknown[])=>r[0]===key;await removeRows(id,await deletionRows(id,'Promotions',match));if((await deletionRows(id,'Promotions',match)).length)throw new Error('Promotion deletion verification failed');}
+
+export type ScheduleEvent={id:string;period:string;kind:'budget'|'extra'|'borrow';amount:number;debtId:string;name:string};
+const scheduleHeader=['id','period','kind','amount_cents','debt_id','name'];
+export async function loadSchedule(id:string):Promise<ScheduleEvent[]>{
+ const p='/'+encodeURIComponent(id),info=await request(p+'?fields=sheets.properties.title');
+ if(!(info.sheets??[]).some((s:{properties:{title:string}})=>s.properties.title==='PaymentSchedule'))return [];
+ const v=await request(p+'/values/PaymentSchedule!A1:F?valueRenderOption=UNFORMATTED_VALUE');
+ if(JSON.stringify(v.values?.[0])!==JSON.stringify(scheduleHeader))throw new Error('Invalid payment schedule header');
+ const out=new Map<string,ScheduleEvent>();
+ for(const r of (v.values??[]).slice(1)){if(typeof r[0]!=='string'||!/^\d{4}-(0[1-9]|1[0-2])$/.test(r[1])||!['budget','extra','borrow'].includes(r[2])||!Number.isSafeInteger(r[3])||r[3]<0||typeof r[5]!=='string')throw new Error('Invalid schedule record');out.set(r[0],{id:r[0],period:r[1],kind:r[2],amount:r[3]/100,debtId:String(r[4]??''),name:r[5]})}
+ return [...out.values()].sort((a,b)=>a.period.localeCompare(b.period));
+}
+export async function saveScheduleEvent(id:string,e:ScheduleEvent){
+ const cents=Math.round(e.amount*100),all=await loadSchedule(id);
+ if(!e.name.trim()||!/^\d{4}-(0[1-9]|1[0-2])$/.test(e.period)||!['budget','extra','borrow'].includes(e.kind)||!Number.isSafeInteger(cents)||cents<0||(e.kind!=='budget'&&cents===0))throw new Error('Invalid schedule event');
+ if(e.kind==='borrow'&&!(await loadDebts(id)).some(d=>d.id===e.debtId&&d.active))throw new Error('Select an active borrowing account');
+ if(e.kind==='budget'&&all.some(x=>x.id!==e.id&&x.kind==='budget'&&x.period===e.period))throw new Error('Only one budget change per month is allowed');
+ const p='/'+encodeURIComponent(id),info=await request(p+'?fields=sheets.properties.title');
+ if(!(info.sheets??[]).some((s:{properties:{title:string}})=>s.properties.title==='PaymentSchedule')){await request(p+':batchUpdate','POST',{requests:[{addSheet:{properties:{title:'PaymentSchedule'}}}]});await request(p+'/values/PaymentSchedule!A1:F1?valueInputOption=RAW','PUT',{values:[scheduleHeader]});}
+ await request(p+'/values/PaymentSchedule!A1:F:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS','POST',{values:[[e.id,e.period,e.kind,cents,e.kind==='borrow'?e.debtId:'',e.name.trim()]]});
+ const v=(await loadSchedule(id)).find(x=>x.id===e.id);if(!v||v.period!==e.period||v.kind!==e.kind||v.amount!==cents/100||v.name!==e.name.trim()||v.debtId!==(e.kind==='borrow'?e.debtId:''))throw new Error('Schedule verification failed');
+}
+export async function deleteScheduleEvent(id:string,key:string){const match=(r:unknown[])=>r[0]===key;await removeRows(id,await deletionRows(id,'PaymentSchedule',match));if((await loadSchedule(id)).some(e=>e.id===key))throw new Error('Schedule deletion verification failed');}
