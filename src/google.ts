@@ -8,10 +8,35 @@ const scope='https://www.googleapis.com/auth/drive.file';
 export async function connect():Promise<void>{
  if(!demoOriginAllowed())throw new Error('Authentication is restricted to the approved demonstration preview.');
  if(!identity())await new Promise<void>((resolve,reject)=>{const s=document.createElement('script');s.src='https://accounts.google.com/gsi/client';s.onload=()=>resolve();s.onerror=()=>reject(new Error('Google sign-in could not load.'));document.head.append(s)});
- await new Promise<void>((resolve,reject)=>{const g=identity();if(!g){reject(new Error('Google identity unavailable'));return}g.accounts.oauth2.initTokenClient({client_id:'596566097709-o1c4q90ge27a6hrp0fen4e782nbf8qd4.apps.googleusercontent.com',scope,callback:r=>{if(!r.access_token||r.error){reject(new Error('Authorization not granted'));return}token=r.access_token;expires=Date.now()+Math.max(0,(r.expires_in??0)-60)*1000;resolve()},error_callback:()=>reject(new Error('Authorization window closed or unavailable'))}).requestAccessToken({prompt:''})});
+ await new Promise<void>((resolve,reject)=>{const g=identity();if(!g){reject(new Error('Google identity unavailable'));return}g.accounts.oauth2.initTokenClient({client_id:'596566097709-o1c4q90ge27a6hrp0fen4e782nbf8qd4.apps.googleusercontent.com',scope,callback:r=>{if(!r.access_token||r.error){reject(new Error('Authorization not granted'));return}clearReads();token=r.access_token;expires=Date.now()+Math.max(0,(r.expires_in??0)-60)*1000;resolve()},error_callback:()=>reject(new Error('Authorization window closed or unavailable'))}).requestAccessToken({prompt:''})});
 }
-export function disconnect(){const old=token;token=undefined;expires=0;if(old)identity()?.accounts.oauth2.revoke(old,()=>{})}
-async function request(path:string,method='GET',body?:unknown){if(!demoOriginAllowed()||!token||Date.now()>=expires)throw new Error('Connect Google again.');const res=await fetch('https://sheets.googleapis.com/v4/spreadsheets'+path,{method,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body),cache:'no-store'});if(!res.ok){const detail=await res.json().catch(()=>null);throw new Error('Sheets request failed ('+res.status+'): '+(detail?.error?.message??res.statusText))}return res.json()}
+export function disconnect(){const old=token;clearReads();token=undefined;expires=0;if(old)identity()?.accounts.oauth2.revoke(old,()=>{})}
+// Session-only cache; writes invalidate the affected spreadsheet before verification.
+type ReadEntry={until:number;promise:Promise<any>};
+const readCache=new Map<string,ReadEntry>();
+let generation=0;
+function clearReads(){generation++;readCache.clear()}
+function invalidateReads(path:string){const id=path.match(/^\/([^/:?]+)/)?.[1];generation++;for(const key of readCache.keys())if(!id||key.startsWith('/'+id+'/')||key.startsWith('/'+id+'?')||key==='/'+id)readCache.delete(key)}
+const sleep=(ms:number)=>new Promise<void>(resolve=>setTimeout(resolve,ms));
+async function networkRequest(path:string,method:string,body:unknown,auth:string){
+ for(let attempt=0;;attempt++){
+ if(token!==auth||Date.now()>=expires)throw new Error('Connect Google again.');
+ const res=await fetch('https://sheets.googleapis.com/v4/spreadsheets'+path,{method,headers:{Authorization:'Bearer '+auth,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body),cache:'no-store'});
+ if(res.ok)return res.json();
+ if(res.status===429&&attempt<6){const retry=Number(res.headers.get('Retry-After'));await sleep(Math.max(Number.isFinite(retry)?retry*1000:0,Math.min(32000,1000*2**attempt)+Math.random()*500));continue}
+ const detail=await res.json().catch(()=>null);throw new Error('Sheets request failed ('+res.status+'): '+(detail?.error?.message??res.statusText));
+ }
+}
+async function request(path:string,method='GET',body?:unknown){
+ if(!demoOriginAllowed()||!token||Date.now()>=expires)throw new Error('Connect Google again.');
+ const auth=token;
+ if(method!=='GET'){invalidateReads(path);try{return await networkRequest(path,method,body,auth)}finally{invalidateReads(path)}}
+ const cached=readCache.get(path);if(cached&&cached.until>Date.now())return cached.promise;
+ const entry:ReadEntry={until:Infinity,promise:networkRequest(path,method,body,auth)};
+ readCache.set(path,entry);
+ try{const result=await entry.promise;entry.until=Date.now()+120000;return result}catch(e){if(readCache.get(path)===entry)readCache.delete(path);throw e}
+}
+export function refreshDatabaseCache(){clearReads()}
 export async function createDemoSheet():Promise<string>{const result=await request('','POST',{properties:{title:'Personal Finance - Synthetic Test'},sheets:[{properties:{title:'Setup'}}]});return result.spreadsheetId}
 export type DemoRow={name:string;planned:number;actual:number};
 export async function writeDemo(id:string,rows:DemoRow[]){await request('/'+encodeURIComponent(id)+'/values/DemoBudget!A1:C5?valueInputOption=RAW','PUT',{values:[['Category','Planned','Actual'],...rows.map(r=>[r.name,r.planned,r.actual])]})}
@@ -32,10 +57,10 @@ export async function initializeBudget(id:string){
 }
 async function validateBudget(id:string){
  const p='/'+encodeURIComponent(id);
- const v=await request(p+'/values/Metadata!A1:B2?valueRenderOption=UNFORMATTED_VALUE');
- if(v.values?.[1]?.[0]!=='schema_version'||v.values?.[1]?.[1]!==1)throw new Error('Unsupported or incomplete database schema');
- const h=await request(p+'/values/MonthlyBudget!A1:F1');
- if(JSON.stringify(h.values?.[0])!==JSON.stringify(['id','period','category_id','planned_cents','actual_cents','updated_at']))throw new Error('Invalid budget header');
+ const batch=await request(p+'/values:batchGet?ranges=Metadata!A1:B2&ranges=MonthlyBudget!A1:F1&valueRenderOption=UNFORMATTED_VALUE');const v=batch.valueRanges?.[0];
+ if(v?.values?.[1]?.[0]!=='schema_version'||v.values?.[1]?.[1]!==1)throw new Error('Unsupported or incomplete database schema');
+ const h=batch.valueRanges?.[1];
+ if(JSON.stringify(h?.values?.[0])!==JSON.stringify(['id','period','category_id','planned_cents','actual_cents','updated_at']))throw new Error('Invalid budget header');
 }
 export type Category={id:string;name:string;kind:'income'|'expense';active:boolean;start:string;end:string;defaultCents:number};
 export type BudgetRow=Category & {planned:number;actual:number;hidden?:boolean};
