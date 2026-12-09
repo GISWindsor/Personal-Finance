@@ -280,3 +280,32 @@ export async function loadFinancialHistory(id:string):Promise<HistoryYear[]>{
  for(const r of latest.values()){const period=String(r[1]),year=Number(period.slice(0,4));let y=years.get(year);if(!y){y={months:new Set(),incomeMonths:new Set(),expenseMonths:new Set(),income:0,expenses:0};years.set(year,y)}y.months.add(period);if(categories.get(String(r[2]))==='income'){y.income+=Number(r[4]);y.incomeMonths.add(period)}else{y.expenses+=Number(r[4]);y.expenseMonths.add(period)}}
  return Array.from(years,([year,y])=>({year,months:y.months.size,income:y.incomeMonths.size?y.income/100:null,expenses:y.expenseMonths.size?y.expenses/100:null,incomeMonths:y.incomeMonths.size,expenseMonths:y.expenseMonths.size})).sort((a,b)=>a.year-b.year);
 }
+
+export type IncomeSchedule={id:string;categoryId:string;amount:number;frequency:'biweekly'|'monthly';start:string;end:string};
+export function projectedIncome(s:IncomeSchedule,period:string):number{
+ const [y,m]=period.split('-').map(Number),first=Date.UTC(y,m-1,1),next=Date.UTC(y,m,1),start=Date.parse(s.start+'T00:00:00Z'),end=s.end?Date.parse(s.end+'T00:00:00Z'):Infinity;
+ if(!Number.isFinite(start)||!Number.isFinite(first))return 0;
+ let count=0;
+ if(s.frequency==='biweekly'){const step=14*86400000;const earliest=start+Math.max(0,Math.ceil((first-start)/step))*step;for(let d=earliest;d<next&&d<=end;d+=step)count++}
+ else{const day=new Date(start).getUTCDate(),d=Date.UTC(y,m-1,Math.min(day,new Date(next-86400000).getUTCDate()));if(d>=start&&d<=end)count=1}
+ return Math.round(s.amount*100)*count/100;
+}
+const incomeHeader=['id','category_id','amount_cents','frequency','start_date','end_date'];
+export async function loadIncomeSchedules(id:string):Promise<IncomeSchedule[]>{
+ const p='/'+encodeURIComponent(id),info=await request(p+'?fields=sheets.properties.title');
+ if(!(info.sheets??[]).some((s:{properties:{title:string}})=>s.properties.title==='IncomeSchedules'))return [];
+ const result=await request(p+'/values/IncomeSchedules!A1:F?valueRenderOption=UNFORMATTED_VALUE');
+ if(JSON.stringify(result.values?.[0])!==JSON.stringify(incomeHeader))throw new Error('Invalid income schedule header');
+ const latest=new Map<string,IncomeSchedule>();for(const r of (result.values??[]).slice(1)){if(typeof r[0]!=='string'||typeof r[1]!=='string'||!Number.isSafeInteger(r[2])||r[2]<0||!['biweekly','monthly'].includes(r[3])||typeof r[4]!=='string')throw new Error('Invalid income schedule');latest.set(r[0],{id:r[0],categoryId:r[1],amount:r[2]/100,frequency:r[3],start:r[4],end:r[5]??''})}return [...latest.values()];
+}
+export async function saveIncomeSchedule(id:string,s:IncomeSchedule){
+ const valid=(v:string)=>/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v;
+ const cents=Math.round(s.amount*100);if(!valid(s.start)||(s.end&&(!valid(s.end)||s.end<s.start))||!Number.isSafeInteger(cents)||cents<0||!['monthly','biweekly'].includes(s.frequency))throw new Error('Invalid income schedule');
+ if(!(await listCategories(id)).some(c=>c.id===s.categoryId&&c.kind==='income'))throw new Error('Select an income category');
+ const old=await loadIncomeSchedules(id);if(old.some(x=>x.id!==s.id&&x.categoryId===s.categoryId&&(!x.end||x.end>=s.start)&&(!s.end||s.end>=x.start)))throw new Error('Overlapping schedules for this income category');
+ const p='/'+encodeURIComponent(id),info=await request(p+'?fields=sheets.properties.title');
+ if(!(info.sheets??[]).some((x:{properties:{title:string}})=>x.properties.title==='IncomeSchedules')){await request(p+':batchUpdate','POST',{requests:[{addSheet:{properties:{title:'IncomeSchedules'}}}]});await request(p+'/values/IncomeSchedules!A1:F1?valueInputOption=RAW','PUT',{values:[incomeHeader]})}
+ await request(p+'/values/IncomeSchedules!A1:F:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS','POST',{values:[[s.id,s.categoryId,cents,s.frequency,s.start,s.end]]});
+ const check=(await loadIncomeSchedules(id)).find(x=>x.id===s.id);if(!check||check.amount!==cents/100||check.start!==s.start||check.end!==s.end||check.frequency!==s.frequency||check.categoryId!==s.categoryId)throw new Error('Income schedule verification failed');
+}
+export async function deleteIncomeSchedule(id:string,key:string){await removeRows(id,await deletionRows(id,'IncomeSchedules',r=>r[0]===key));if((await loadIncomeSchedules(id)).some(s=>s.id===key))throw new Error('Income schedule deletion failed')}
