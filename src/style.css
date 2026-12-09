@@ -6,3 +6,16 @@
 .shell aside nav button{display:block;width:100%;box-sizing:border-box;text-align:left;margin:0;padding:10px 12px;min-height:40px;border:1px solid transparent;border-radius:6px;background:transparent;line-height:1.3;white-space:normal}
 .shell aside nav button:hover:not(:disabled){background:rgba(148,163,184,.12)}
 .shell aside nav button[aria-current="page"]{background:#17665f;border-color:transparent;color:#fff;font-weight:600}
+
+.shell>aside{padding:20px 14px;background:#151f30;border-right:1px solid #29364a}
+.shell>aside>h2{font-size:19px;letter-spacing:-.45px;margin:0 8px 5px;line-height:1.3}
+.shell>aside>small{display:block;margin:0 8px;color:#94a3b8;font-size:11px}
+.shell aside nav{gap:10px;margin-top:22px}
+.shell aside nav>div{gap:2px}
+.shell aside nav>div+div{border-top:1px solid #29364a;padding-top:10px}
+.shell aside nav>div>small{margin:0 10px 3px!important;font-size:10px;letter-spacing:.1em;color:#94a3b8;opacity:1!important}
+.shell aside nav button{display:flex;align-items:center;gap:10px;min-height:34px;padding:7px 10px;font-size:13px;line-height:1.35;color:#cbd5e1;position:relative}
+.shell aside nav button svg{flex:none;color:#94a3b8}
+.shell aside nav button[aria-current="page"]{background:#203d43;color:#e2f9f5;border-color:#2b5054;font-weight:600}
+.shell aside nav button[aria-current="page"] svg{color:#5eead4}
+.shell aside nav button[aria-current="page"]::before{content:"";position:absolute;left:-1px;top:7px;bottom:7px;width:3px;border-radius:3px;background:#5eead4}
