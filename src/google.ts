@@ -248,3 +248,9 @@ export async function importPrivateDatabase(raw:unknown):Promise<string>{
  await validateBudget(id);await listCategories(id);await loadDebts(id);return id;
  }catch(e){throw new Error('Import incomplete; original database unchanged. New spreadsheet ID: '+id+'. '+(e instanceof Error?e.message:String(e)))}
 }
+
+export async function loadBudgetPeriods(id:string):Promise<string[]>{
+ await validateBudget(id);
+ const result=await request('/'+encodeURIComponent(id)+'/values/MonthlyBudget!B2:B?valueRenderOption=UNFORMATTED_VALUE');
+ return Array.from(new Set<string>((result.values??[]).map((r:unknown[])=>r[0]).filter((v:unknown):v is string=>typeof v==='string'&&/^\d{4}-(0[1-9]|1[0-2])$/.test(v)))).sort().reverse();
+}
