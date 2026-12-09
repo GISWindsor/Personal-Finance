@@ -282,14 +282,20 @@ export async function loadFinancialHistory(id:string):Promise<HistoryYear[]>{
 }
 
 export type IncomeSchedule={id:string;categoryId:string;amount:number;frequency:'biweekly'|'monthly';start:string;end:string};
-export function projectedIncome(s:IncomeSchedule,period:string):number{
+const DAY=86400000;
+function observedHoliday(y:number,m:number,d:number){const t=Date.UTC(y,m,d),w=new Date(t).getUTCDay();return t+(w===6?-DAY:w===0?DAY:0)}
+function nthWeekday(y:number,m:number,w:number,n:number){return Date.UTC(y,m,1+((w-new Date(Date.UTC(y,m,1)).getUTCDay()+7)%7)+(n-1)*7)}
+function federalHoliday(t:number){const y=new Date(t).getUTCFullYear();for(const yr of [y-1,y,y+1]){const dates=[observedHoliday(yr,0,1),nthWeekday(yr,0,1,3),nthWeekday(yr,1,1,3),Date.UTC(yr,5,0)-((new Date(Date.UTC(yr,5,0)).getUTCDay()+6)%7)*DAY,observedHoliday(yr,6,4),nthWeekday(yr,8,1,1),nthWeekday(yr,9,1,2),observedHoliday(yr,10,11),nthWeekday(yr,10,4,4),observedHoliday(yr,11,25)];if(yr>=2021)dates.push(observedHoliday(yr,5,19));if(dates.includes(t))return true}return false}
+function precedingBusinessDay(t:number){while([0,6].includes(new Date(t).getUTCDay())||federalHoliday(t))t-=DAY;return t}
+export function incomePaymentDates(s:IncomeSchedule,period:string):string[]{
  const [y,m]=period.split('-').map(Number),first=Date.UTC(y,m-1,1),next=Date.UTC(y,m,1),start=Date.parse(s.start+'T00:00:00Z'),end=s.end?Date.parse(s.end+'T00:00:00Z'):Infinity;
- if(!Number.isFinite(start)||!Number.isFinite(first))return 0;
- let count=0;
- if(s.frequency==='biweekly'){const step=14*86400000;const earliest=start+Math.max(0,Math.ceil((first-start)/step))*step;for(let d=earliest;d<next&&d<=end;d+=step)count++}
- else{const day=new Date(start).getUTCDate(),d=Date.UTC(y,m-1,Math.min(day,new Date(next-86400000).getUTCDate()));if(d>=start&&d<=end)count=1}
- return Math.round(s.amount*100)*count/100;
+ if(!Number.isFinite(start)||!Number.isFinite(first))return [];
+ const dates:number[]=[];
+ if(s.frequency==='biweekly'){const step=14*DAY;for(let d=start+Math.max(0,Math.ceil((first-start)/step))*step;d<next&&d<=end;d+=step)dates.push(d)}
+ else{const day=new Date(start).getUTCDate();for(const offset of [0,1]){const nominal=Date.UTC(y,m-1+offset,Math.min(day,new Date(Date.UTC(y,m+offset,0)).getUTCDate()));if(nominal<start||nominal>end)continue;const d=precedingBusinessDay(nominal);if(d>=first&&d<next)dates.push(d)}}
+ return dates.map(d=>new Date(d).toISOString().slice(0,10));
 }
+export function projectedIncome(s:IncomeSchedule,period:string):number{return Math.round(s.amount*100)*incomePaymentDates(s,period).length/100}
 const incomeHeader=['id','category_id','amount_cents','frequency','start_date','end_date'];
 export async function loadIncomeSchedules(id:string):Promise<IncomeSchedule[]>{
  const p='/'+encodeURIComponent(id),info=await request(p+'?fields=sheets.properties.title');
