@@ -233,3 +233,18 @@ export async function saveScheduleEvent(id:string,e:ScheduleEvent){
  const v=(await loadSchedule(id)).find(x=>x.id===e.id);if(!v||v.period!==e.period||v.kind!==e.kind||v.amount!==cents/100||v.name!==e.name.trim()||v.debtId!==(e.kind==='borrow'?e.debtId:''))throw new Error('Schedule verification failed');
 }
 export async function deleteScheduleEvent(id:string,key:string){const match=(r:unknown[])=>r[0]===key;await removeRows(id,await deletionRows(id,'PaymentSchedule',match));if((await loadSchedule(id)).some(e=>e.id===key))throw new Error('Schedule deletion verification failed');}
+
+export async function importPrivateDatabase(raw:unknown):Promise<string>{
+ if(!raw||typeof raw!=='object')throw new Error('Invalid import package');
+ const pkg=raw as {format:string;tables:Record<string,unknown[][]>};
+ if(pkg.format!=='personal-finance-import-v1'||!pkg.tables)throw new Error('Unsupported import format');
+ const allowed=['Metadata','Categories','MonthlyBudget','MinimumBudget','Debts','PaymentSchedule','SourceHistory','SourcePlans','SourceSubscriptions','SourceBudget','SourceDebtSnapshots'];
+ const entries=Object.entries(pkg.tables);
+ if(!['Metadata','Categories','MonthlyBudget','Debts'].every(t=>Array.isArray(pkg.tables[t])))throw new Error('Required tables missing');
+ for(const [title,rows] of entries){if(!allowed.includes(title)||!Array.isArray(rows)||!rows.length||rows.length>50000||rows.some(r=>!Array.isArray(r)||r.length>100||r.some(v=>v!==null&&typeof v!=='string'&&typeof v!=='boolean'&&!(typeof v==='number'&&Number.isFinite(v)))))throw new Error('Invalid table '+title);}
+ const created=await request('','POST',{properties:{title:'Personal Finance - Imported Records'},sheets:entries.map(([title,rows])=>({properties:{title,gridProperties:{rowCount:Math.max(1000,rows.length+100),columnCount:Math.max(26,...rows.map(r=>r.length))}}}))});
+ const id=created.spreadsheetId,p='/'+encodeURIComponent(id);
+ try{for(const [title,rows] of entries){for(let i=0;i<rows.length;i+=500){await request(p+'/values/'+title+'!A'+(i+1)+'?valueInputOption=RAW','PUT',{values:rows.slice(i,i+500).map(r=>r.map(v=>v??''))});}const check=await request(p+'/values/'+title+'!A1:A'+rows.length+'?valueRenderOption=UNFORMATTED_VALUE');if(check.values?.length!==rows.length)throw new Error('Row count verification failed for '+title);}
+ await validateBudget(id);await listCategories(id);await loadDebts(id);return id;
+ }catch(e){throw new Error('Import incomplete; original database unchanged. New spreadsheet ID: '+id+'. '+(e instanceof Error?e.message:String(e)))}
+}
