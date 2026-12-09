@@ -16,7 +16,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: main
+          ref: release/public-v1
           path: stable
           persist-credentials: false
       - uses: actions/checkout@v4
@@ -29,9 +29,11 @@ jobs:
           node-version: '22'
       - run: npm install --ignore-scripts --no-audit --no-fund && npm run build
         working-directory: preview
+      - run: npm install --ignore-scripts --no-audit --no-fund && npm run build
+        working-directory: stable
       - run: |
           mkdir -p site/preview/branches/feature--application-foundation
-          cp stable/index.html site/index.html
+          cp -r stable/dist/. site/
           touch site/.nojekyll
           cp -r preview/dist/. site/preview/branches/feature--application-foundation/
           printf '%s\n' '<!doctype html><meta charset="utf-8"><title>Finance previews</title><h1>Development previews</h1><a href="./feature--application-foundation/">Application foundation</a>' > site/preview/branches/index.html
