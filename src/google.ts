@@ -254,3 +254,18 @@ export async function loadBudgetPeriods(id:string):Promise<string[]>{
  const result=await request('/'+encodeURIComponent(id)+'/values/MonthlyBudget!B2:B?valueRenderOption=UNFORMATTED_VALUE');
  return Array.from(new Set<string>((result.values??[]).map((r:unknown[])=>r[0]).filter((v:unknown):v is string=>typeof v==='string'&&/^\d{4}-(0[1-9]|1[0-2])$/.test(v)))).sort().reverse();
 }
+
+export async function repairHistory(id:string,raw:unknown){
+ await validateBudget(id);
+ const pkg=raw as {format:string;rows:unknown[][]};
+ if(pkg?.format!=='personal-finance-history-patch-v1'||!Array.isArray(pkg.rows)||pkg.rows.length>10000)throw new Error('Invalid history repair package');
+ const cats=await listCategories(id),p='/'+encodeURIComponent(id);
+ const existing=await request(p+'/values/MonthlyBudget!A2:F?valueRenderOption=UNFORMATTED_VALUE');
+ const keys=new Set((existing.values??[]).map((r:unknown[])=>r[1]+'|'+r[2]));
+ const rows:unknown[][]=[];let skipped=0;
+ for(const r of pkg.rows){if(!Array.isArray(r)||r.length!==6||typeof r[0]!=='string'||typeof r[1]!=='string'||!/^\d{4}-(0[1-9]|1[0-2])$/.test(r[1])||!cats.some(c=>c.id===r[2])||!Number.isSafeInteger(r[3])||!Number.isSafeInteger(r[4]))throw new Error('Invalid historical record or incompatible database');
+ const key=r[1]+'|'+r[2];if(keys.has(key)){skipped++;continue}keys.add(key);rows.push(r);}
+ if(rows.length){const result=await request(p+'/values/MonthlyBudget!A1:F:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS','POST',{values:rows});if(result.updates?.updatedRows!==rows.length)throw new Error('Unexpected repair row count');}
+ const check=await request(p+'/values/MonthlyBudget!A2:F?valueRenderOption=UNFORMATTED_VALUE');const saved=new Map((check.values??[]).map((r:unknown[])=>[r[1]+'|'+r[2],r[4]]));if(rows.some(r=>saved.get(r[1]+'|'+r[2])!==r[4]))throw new Error('History repair verification failed');
+ return {added:rows.length,skipped};
+}
