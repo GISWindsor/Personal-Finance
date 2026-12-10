@@ -22,3 +22,12 @@ test('restoring debt preserves inactive interval',()=>{
  const h=wealthHistory(assets,values,debts,[{id:'b',debtId:'d',date:'2026-01-01',amount:100}],'2026-04-01',[{kind:'debt',accountId:'d',date:'2026-02-01',active:false},{kind:'debt',accountId:'d',date:'2026-03-01',active:true}]);
  assert.equal(h[0].liabilities,100);assert.equal(h[1].liabilities,0);assert.equal(h[2].liabilities,100);
 });
+
+test('backdated valuation establishes historical presence before registration',()=>{
+ const h=wealthHistory(assets,values,debts,[{id:'b',debtId:'d',date:'2026-01-01',amount:100}],'2026-04-01',[{kind:'asset',accountId:'a',date:'2026-03-01',active:true}]);
+ assert.equal(h[0].assets,500);assert.equal(h[0].net,400);
+});
+test('archived final asset produces known zero rather than missing total',()=>{
+ const h=wealthHistory([{...assets[0],active:false}],values,[],[],'2026-04-01',[{kind:'asset',accountId:'a',date:'2026-02-01',active:false}]);
+ assert.equal(h[0].assets,500);assert.equal(h[1].assets,0);assert.equal(h.at(-1).net,0);
+});
