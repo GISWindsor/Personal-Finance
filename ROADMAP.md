@@ -39,3 +39,6 @@ Complete v0.2 functional work and regression checks before a dedicated visual re
 - N06: defer phone/tablet acceptance to a future responsive-design milestone; prioritize desktop browser use.
 - R01: owner reports direct zero-income saving appears to work after corrective change; independent regression remains optional for next QA cycle.
 - Proceed to desktop visual refinement; outstanding coverage is not a test pass. Production release still requires explicit owner approval.
+
+## Independent QA visual review
+Every Wick acceptance or regression assignment should also request a desktop visual and usability review of the tested views: spacing, alignment, typography, hierarchy, chart readability, controls, consistency and unnecessary scrolling. Report cosmetic recommendations separately from functional PASS/FAIL/BLOCKED results, with screenshots where possible, priority and suggested improvements. Owner/developer review recommendations before implementation; do not change code or owner data during independent QA. Preserve the deferred phone/tablet scope unless explicitly reopened.
