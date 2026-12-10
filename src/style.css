@@ -128,3 +128,14 @@ button:disabled{opacity:.48;cursor:not-allowed}
 .income-pair .panel-heading{flex-wrap:wrap;gap:8px}
 .income-schedule-editor>button{margin:0 8px 12px 0}
 @media(max-width:1100px){.income-pair{grid-template-columns:minmax(0,1fr)}}
+
+/* Income finishing touches */
+.income-pair{align-items:stretch}
+.income-progress .performance-heading b{color:#e2e8f0}
+.income-progress progress{appearance:none;-webkit-appearance:none;border:0;border-radius:999px;background:#374151;overflow:hidden;height:8px}
+.income-progress progress::-webkit-progress-bar{background:#374151;border-radius:999px}
+.income-progress progress::-webkit-progress-value{background:#60b8ed;border-radius:999px}
+.income-progress progress::-moz-progress-bar{background:#60b8ed;border-radius:999px}
+.income-received input[type=number]{width:145px;max-width:100%;text-align:right;font-variant-numeric:tabular-nums}
+.income-schedule-editor .schedule-ended td:not(:last-child){color:#94a3b8}
+.income-schedule-editor>table th:nth-child(2),.income-schedule-editor>table td:nth-child(2){text-align:right}
