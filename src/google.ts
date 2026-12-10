@@ -468,3 +468,8 @@ export async function saveHistoricalLifecycle(id:string,event:LifecycleEvent){
  const check=(await loadLifecycle(id)).filter(e=>e.kind===event.kind&&e.accountId===event.accountId&&e.date===event.date).at(-1);
  if(!check||check.active!==event.active)throw new Error('Historical status verification failed');
 }
+
+export function hasRecordedActual(rows:Pick<BudgetRow,'kind'|'recorded'>[],kind:'income'|'expense'|'cashflow'):boolean{
+ const income=rows.some(r=>r.kind==='income'&&r.recorded===true),expense=rows.some(r=>r.kind==='expense'&&r.recorded===true);
+ return kind==='income'?income:kind==='expense'?expense:income&&expense;
+}
