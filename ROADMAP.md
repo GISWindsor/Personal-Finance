@@ -33,3 +33,9 @@ Development changes stay on feature/application-foundation; production releases 
 
 ## Owner priority clarification
 Complete v0.2 functional work and regression checks before a dedicated visual refinement pass across functioning tabs. Defer cosmetic crowding, spacing and minor layout changes to that pass unless they prevent use. Preserve production approval gate.
+
+## Owner acceptance decisions — 2026-12-10
+- C05: defer isolated single-database discovery verification to Wick's next QA cycle; never delete or alter owner data to establish the fixture.
+- N06: defer phone/tablet acceptance to a future responsive-design milestone; prioritize desktop browser use.
+- R01: owner reports direct zero-income saving appears to work after corrective change; independent regression remains optional for next QA cycle.
+- Proceed to desktop visual refinement; outstanding coverage is not a test pass. Production release still requires explicit owner approval.
