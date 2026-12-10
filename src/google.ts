@@ -83,6 +83,9 @@ export function categoryApplies(c:Category,period:string,schedules:IncomeSchedul
  if(own.length)return own.some(s=>incomePaymentDates(s,period).length>0);
  return (!c.start||period>=c.start)&&(!c.end||period<=c.end);
 }
+export function actualRecorded(value:unknown):boolean{return Number.isSafeInteger(value)&&Number(value)>=0}
+export function validActual(value:unknown):boolean{return value===''||value===null||value===undefined||actualRecorded(value)}
+export function budgetActualCell(row:Pick<BudgetRow,'actual'|'recorded'>):number|string{const cents=Math.round(row.actual*100);if(!Number.isSafeInteger(cents)||cents<0)throw new Error('Invalid amount');return row.recorded?cents:''}
 export async function loadMonth(id:string,period:string):Promise<BudgetRow[]>{
  await validateBudget(id);
  const categories=await listCategories(id);
@@ -91,16 +94,16 @@ export async function loadMonth(id:string,period:string):Promise<BudgetRow[]>{
  const records=new Map<string,unknown[]>();
  for(const r of result.values??[])if(r[1]===period)records.set(r[2],r);
  for(const key of records.keys())if(!categories.some(c=>c.id===key))throw new Error('Budget references missing category');
- return categories.filter(c=>categoryApplies(c,period,schedules)||records.has(c.id)).map(c=>{const r=records.get(c.id);if(r&&(!Number.isSafeInteger(r[3])||!Number.isSafeInteger(r[4])))throw new Error('Invalid stored amount');return {...c,recorded:!!r,hidden:!!hidden.get(period+'|'+c.id),planned:c.kind==='income'?incomePlan(c,period,schedules):r?Number(r[3])/100:c.defaultCents/100,actual:r?Number(r[4])/100:0}})
+ return categories.filter(c=>categoryApplies(c,period,schedules)||records.has(c.id)).map(c=>{const r=records.get(c.id);if(r&&(!Number.isSafeInteger(r[3])||!validActual(r[4])))throw new Error('Invalid stored amount');return {...c,recorded:!!r&&actualRecorded(r[4]),hidden:!!hidden.get(period+'|'+c.id),planned:c.kind==='income'?incomePlan(c,period,schedules):r?Number(r[3])/100:c.defaultCents/100,actual:r&&actualRecorded(r[4])?Number(r[4])/100:0}})
 }
 export async function saveMonth(id:string,period:string,rows:BudgetRow[]){
  await validateBudget(id);
  if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(period)||!rows.length)throw new Error('Invalid budget period or rows');
  const categories=await listCategories(id);
  if(new Set(rows.map(r=>r.id)).size!==rows.length||rows.some(r=>!categories.some(c=>c.id===r.id)))throw new Error('Invalid category selection');
- const values=rows.map(r=>{const p=Math.round(r.planned*100),a=Math.round(r.actual*100);if(!Number.isSafeInteger(p)||!Number.isSafeInteger(a)||p<0||a<0)throw new Error('Invalid amount');return [period+'-'+r.id,period,r.id,p,a,new Date().toISOString()]});
+ const values=rows.map(r=>{const p=Math.round(r.planned*100),a=Math.round(r.actual*100);if(!Number.isSafeInteger(p)||!Number.isSafeInteger(a)||p<0||a<0)throw new Error('Invalid amount');return [period+'-'+r.id,period,r.id,p,budgetActualCell(r),new Date().toISOString()]});
  const result=await request('/'+encodeURIComponent(id)+'/values/MonthlyBudget!A1:F:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS','POST',{values});if(result.updates?.updatedRows!==rows.length)throw new Error('Unexpected saved row count');
- const verified=await loadMonth(id,period);if(values.some(v=>!verified.some(r=>r.id===v[2]&&Math.round(r.planned*100)===v[3]&&Math.round(r.actual*100)===v[4])))throw new Error('Save verification failed');
+ const verified=await loadMonth(id,period);if(values.some(v=>!verified.some(r=>r.id===v[2]&&Math.round(r.planned*100)===v[3]&&budgetActualCell(r)===v[4])))throw new Error('Save verification failed');
 }
 export async function verifyDatabase(id:string){await validateBudget(id);await listCategories(id);}
 
@@ -131,9 +134,9 @@ export async function loadYear(id:string,year:number):Promise<AnnualMonth[]>{
  const result=await request('/'+encodeURIComponent(id)+'/values/MonthlyBudget!A2:F?valueRenderOption=UNFORMATTED_VALUE');
  const records=new Map<string,unknown[]>();
  for(const r of result.values??[])if(typeof r[1]==='string'&&r[1].startsWith(year+'-'))records.set(r[1]+'|'+r[2],r);
- for(const r of records.values())if(!categories.some(c=>c.id===r[2])||!Number.isSafeInteger(r[3])||!Number.isSafeInteger(r[4]))throw new Error('Invalid annual budget record');
+ for(const r of records.values())if(!categories.some(c=>c.id===r[2])||!Number.isSafeInteger(r[3])||!validActual(r[4]))throw new Error('Invalid annual budget record');
  return Array.from({length:12},(_,i)=>{const period=year+'-'+String(i+1).padStart(2,'0');let pi=0,pe=0,ai=0,ae=0,saved=0,expected=0,si=0,se=0;
- for(const c of categories){const r=records.get(period+'|'+c.id);if(!r&&!categoryApplies(c,period,schedules))continue;expected++;const p=c.kind==='income'?Math.round(incomePlan(c,period,schedules)*100):r?Number(r[3]):c.defaultCents;if(c.kind==='income')pi+=p;else pe+=p;if(r){saved++;if(c.kind==='income'){ai+=Number(r[4]);si++}else{ae+=Number(r[4]);se++}}}
+ for(const c of categories){const r=records.get(period+'|'+c.id);if(!r&&!categoryApplies(c,period,schedules))continue;expected++;const p=c.kind==='income'?Math.round(incomePlan(c,period,schedules)*100):r?Number(r[3]):c.defaultCents;if(c.kind==='income')pi+=p;else pe+=p;if(r&&actualRecorded(r[4])){saved++;if(c.kind==='income'){ai+=Number(r[4]);si++}else{ae+=Number(r[4]);se++}}}
  return {period,plannedIncome:pi/100,plannedExpenses:pe/100,actualIncome:recordedAmount(ai/100,si),actualExpenses:recordedAmount(ae/100,se),saved,expected};});
 }
 
@@ -314,9 +317,9 @@ export async function loadFinancialHistory(id:string,from='',to='',monthly=false
  await validateBudget(id);const categories=new Map((await listCategories(id)).map(c=>[c.id,c.kind]));
  const result=await request('/'+encodeURIComponent(id)+'/values/MonthlyBudget!A2:F?valueRenderOption=UNFORMATTED_VALUE');
  const latest=new Map<string,unknown[]>();
- for(const r of result.values??[]){if(typeof r[1]!=='string'||!/^\d{4}-(0[1-9]|1[0-2])$/.test(r[1])||!categories.has(r[2])||!Number.isSafeInteger(r[4]))throw new Error('Invalid historical budget record');latest.set(r[1]+'|'+r[2],r);}
+ for(const r of result.values??[]){if(typeof r[1]!=='string'||!/^\d{4}-(0[1-9]|1[0-2])$/.test(r[1])||!categories.has(r[2])||!validActual(r[4]))throw new Error('Invalid historical budget record');latest.set(r[1]+'|'+r[2],r);}
  const years=new Map<number,{months:Set<string>;incomeMonths:Set<string>;expenseMonths:Set<string>;income:number;expenses:number}>();
- for(const r of latest.values()){const period=String(r[1]),year=Number(period.slice(0,4));if((from&&period<from)||(to&&period>to))continue;const key=monthly?Number(period.replace('-','')):year;let y=years.get(key);if(!y){y={months:new Set(),incomeMonths:new Set(),expenseMonths:new Set(),income:0,expenses:0};years.set(key,y)}y.months.add(period);if(categories.get(String(r[2]))==='income'){y.income+=Number(r[4]);y.incomeMonths.add(period)}else{y.expenses+=Number(r[4]);y.expenseMonths.add(period)}}
+ for(const r of latest.values()){if(!actualRecorded(r[4]))continue;const period=String(r[1]),year=Number(period.slice(0,4));if((from&&period<from)||(to&&period>to))continue;const key=monthly?Number(period.replace('-','')):year;let y=years.get(key);if(!y){y={months:new Set(),incomeMonths:new Set(),expenseMonths:new Set(),income:0,expenses:0};years.set(key,y)}y.months.add(period);if(categories.get(String(r[2]))==='income'){y.income+=Number(r[4]);y.incomeMonths.add(period)}else{y.expenses+=Number(r[4]);y.expenseMonths.add(period)}}
  return Array.from(years,([year,y])=>({year,firstPeriod:[...y.months].sort()[0],lastPeriod:[...y.months].sort().at(-1)!,months:y.months.size,income:y.incomeMonths.size?y.income/100:null,expenses:y.expenseMonths.size?y.expenses/100:null,incomeMonths:y.incomeMonths.size,expenseMonths:y.expenseMonths.size})).sort((a,b)=>a.year-b.year);
 }
 
@@ -362,7 +365,7 @@ export function incomePlan(c:Category,period:string,schedules:IncomeSchedule[]):
 }
 export async function saveIncomeActual(id:string,period:string,key:string,amount:number){
  const row=(await loadMonth(id,period)).find(r=>r.id===key&&r.kind==='income');if(!row)throw new Error('Income source unavailable for this month');
- await saveMonth(id,period,[{...row,actual:amount}]);
+ await saveMonth(id,period,[{...row,actual:amount,recorded:true}]);
 }
 
 export type Asset={id:string;name:string;kind:string;liquid:boolean;active:boolean};
