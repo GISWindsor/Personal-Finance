@@ -221,3 +221,21 @@ main>header .tag{max-width: min(42vw,360px);overflow:hidden;text-overflow:ellips
 .scenario-table-scroll thead th{position:sticky;top:0;z-index:2;background:#202939;box-shadow:0 1px 0 #475569}
 .scenario-table-scroll tfoot td,.scenario-table-scroll tfoot th{position:sticky;bottom:0;background:#202939;box-shadow:0 -1px 0 #475569}
 .scenario-table-scroll td,.scenario-table-scroll th{font-variant-numeric:tabular-nums}
+
+/* Subscription register: scoped styles, matching existing dark surfaces. */
+.subscription-heading{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:20px}
+.subscription-heading h2{margin:0 0 6px}.subscription-heading p{margin:0;opacity:.75}
+.subscription-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin:0 0 24px}
+.subscription-metrics>div{border:1px solid #3a465b;border-radius:10px;padding:16px;background:rgba(127,145,180,.06);display:grid;gap:8px}
+.subscription-metrics span{font-size:.85rem;opacity:.8}.subscription-metrics strong{font-size:1.65rem;font-variant-numeric:tabular-nums}
+.subscription-editor{display:grid;grid-template-columns:2fr 1fr 1fr 1fr;gap:16px;min-width:0;border:1px solid #3a465b;border-radius:10px;padding:16px;margin:0 0 24px}
+.subscription-editor legend{padding:0 8px;font-weight:600}.subscription-editor label{display:flex;flex-direction:column;gap:6px;min-width:0}
+.subscription-editor input:not([type=checkbox]),.subscription-editor select{box-sizing:border-box;width:100%;min-height:38px;margin:0;padding:8px;border:1px solid #46536a;border-radius:6px;background:transparent;color:inherit}
+.subscription-editor select option{background:#20283a;color:#edf2ff}
+.subscription-editor .subscription-active{flex-direction:row;align-items:center;justify-content:flex-start;gap:8px}
+.subscription-editor input[type=checkbox]{width:16px;height:16px;margin:0;flex:none}
+.subscription-actions{grid-column:2/-1;display:flex;justify-content:flex-end;gap:8px;align-items:center}
+.subscription-table{overflow-x:auto}.subscription-table table{width:100%;font-variant-numeric:tabular-nums}.subscription-table td,.subscription-table th{padding:12px 10px}.subscription-frequency{text-transform:capitalize}
+.subscription-status{display:inline-block;border-radius:20px;padding:4px 10px;background:rgba(127,145,180,.12);font-size:.85rem}.subscription-status.is-active{color:#86d7af;background:rgba(44,160,100,.12)}
+@media(max-width:850px){.subscription-editor{grid-template-columns:repeat(2,minmax(0,1fr))}.subscription-actions{grid-column:1/-1}}
+@media(max-width:480px){.subscription-editor{grid-template-columns:1fr}}
