@@ -150,3 +150,32 @@ button:disabled{opacity:.48;cursor:not-allowed}
 .schedule-form-actions{display:flex;gap:8px}
 @media(max-width:800px){.income-schedule-fields{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:480px){.income-schedule-fields{grid-template-columns:1fr}}
+
+/* Budget desktop visual review */
+.budget-view .budget-summary{grid-template-columns:repeat(3,minmax(0,1fr))}
+.budget-summary article{padding:12px 16px}
+.budget-summary h3{margin:0 0 8px;font-size:15px}
+.budget-planned{display:flex;justify-content:space-between;align-items:center;border-top:1px solid #374151;margin-top:10px;padding-top:8px}
+.budget-view .metric-near{color:#facc15}
+.budget-view .budget-performance .performance-item{margin:0;padding:0;border:0}
+.budget-view .budget-performance progress{width:100%}
+.budget-view .performance-heading b{color:#e2e8f0}
+.budget-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.budget-view .panel-heading{flex-wrap:wrap;gap:8px}
+.budget-view button.budget-save:not(:disabled){background:#17665f;border-color:#25887d;color:#fff}
+.monthly-expense-table th:not(:first-child),.monthly-expense-table td:not(:first-child){text-align:right}
+.monthly-expense-table input[type=number]{width:145px;max-width:100%;text-align:right;font-variant-numeric:tabular-nums}
+.monthly-expense-table th,.monthly-expense-table td,.budget-categories th,.budget-categories td{padding:8px 10px}
+.monthly-expense-table tfoot{font-weight:600;border-top:1px solid #475569}
+.budget-categories{margin:12px 0}
+.budget-categories button[aria-pressed=true]{background:#17665f;border-color:#25887d}
+.budget-categories .schedule-ended td:not(:last-child){color:#94a3b8}
+.budget-categories td:nth-child(4),.budget-categories th:nth-child(4){text-align:right}
+.budget-menu{display:inline-block;position:relative;vertical-align:middle;margin-left:6px;text-align:left}
+.budget-menu summary{list-style:none;cursor:pointer;border:1px solid #475569;border-radius:6px;padding:4px 12px;font-size:18px}
+.budget-menu summary::-webkit-details-marker{display:none}
+.budget-menu>div{position:absolute;right:0;top:100%;z-index:5;min-width:165px;background:#1e293b;border:1px solid #475569;border-radius:6px;padding:5px;box-shadow:0 5px 15px #0005}
+.budget-menu>div button{display:block;width:100%;text-align:left;margin:3px 0}
+.budget-schedule-form .income-schedule-fields{margin-bottom:12px}
+.budget-schedule-form .income-schedule-fields button{margin-top:6px}
+@media(max-width:800px){.budget-view .budget-summary{grid-template-columns:1fr}}
