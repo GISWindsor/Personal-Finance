@@ -37,3 +37,5 @@ main>header .tag{font-size:11px;color:#94a3b8}
 .history-coverage{margin-left:auto;align-self:center;color:#a8b6ca;font-size:12px;line-height:1.5}
 .history-coverage small{display:block;color:#94a3b8;font-size:11px}
 @media(max-width:900px){.history-coverage{margin-left:0}}
+
+.dashboard-overview{display:grid;gap:12px}.dashboard-overview h2,.dashboard-overview h3{margin:0 0 10px}.dashboard-overview .cards{margin:0}.dashboard-overview .dashboard-note{font-size:.8rem;opacity:.75;margin:0}.dashboard-comparison{margin:12px 0}.dashboard-comparison .bar{margin:5px 0}.dashboard-overview progress{accent-color:#2dd4bf}.dashboard-overview article{min-width:0}
