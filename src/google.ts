@@ -181,6 +181,7 @@ export async function saveDebt(id:string,d:Debt){
  if(!(info.sheets??[]).some((s:{properties:{title:string}})=>s.properties.title==='Debts')){await request(p+':batchUpdate','POST',{requests:[{addSheet:{properties:{title:'Debts'}}}]});await request(p+'/values/Debts!A1:F1?valueInputOption=RAW','PUT',{values:[debtHeader]});}
  await request(p+'/values/Debts!A1:F:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS','POST',{values:[[d.id,name,balance,d.apr,minimum,d.active]]});
  const v=(await loadDebts(id)).find(x=>x.id===d.id);if(!v||v.name!==name||v.balance!==balance/100||v.minimum!==minimum/100||v.apr!==d.apr||v.active!==d.active)throw new Error('Debt verification failed');
+ await recordLifecycle(id,'debt',d.id,existing.find(x=>x.id===d.id)?.active,d.active);
  if(d.active)await saveDebtValue(id,{id:crypto.randomUUID(),debtId:d.id,date:localDebtDate(),amount:balance/100});
 }
 function localDebtDate(){const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
@@ -199,6 +200,7 @@ async function deletionRows(id:string,title:string,match:(r:unknown[])=>boolean)
 }
 async function removeRows(id:string,rows:unknown[]){if(rows.length)await request('/'+encodeURIComponent(id)+':batchUpdate','POST',{requests:rows});}
 export async function deleteDebt(id:string,key:string){
+ if((await loadDebtValues(id)).some(v=>v.debtId===key)||(await loadLifecycle(id)).some(v=>v.kind==='debt'&&v.accountId===key))throw new Error('This debt has historical records. Archive it instead to preserve net worth history.');
  if((await loadPromotions(id)).some(x=>x.debtId===key))throw new Error('Delete associated promotions before deleting this debt');
  const match=(r:unknown[])=>r[0]===key;
  await removeRows(id,await deletionRows(id,'Debts',match));
@@ -269,7 +271,7 @@ export async function importPrivateDatabase(raw:unknown):Promise<string>{
  if(!raw||typeof raw!=='object')throw new Error('Invalid import package');
  const pkg=raw as {format:string;tables:Record<string,unknown[][]>};
  if(pkg.format!=='personal-finance-import-v1'||!pkg.tables)throw new Error('Unsupported import format');
- const allowed=['Metadata','Categories','MonthlyBudget','MinimumBudget','Debts','PaymentSchedule','SourceHistory','SourcePlans','SourceSubscriptions','SourceBudget','SourceDebtSnapshots','Setup','Promotions','MonthVisibility','IncomeSchedules','Assets','AssetValues','DebtValues'];
+ const allowed=['Metadata','Categories','MonthlyBudget','MinimumBudget','Debts','PaymentSchedule','SourceHistory','SourcePlans','SourceSubscriptions','SourceBudget','SourceDebtSnapshots','Setup','Promotions','MonthVisibility','IncomeSchedules','Assets','AssetValues','DebtValues','AccountLifecycle'];
  const entries=Object.entries(pkg.tables);
  if(!['Metadata','Categories','MonthlyBudget'].every(t=>Array.isArray(pkg.tables[t])))throw new Error('Required tables missing');
  for(const [title,rows] of entries){if(!allowed.includes(title)||!Array.isArray(rows)||!rows.length||rows.length>50000||rows.some(r=>!Array.isArray(r)||r.length>100||r.some(v=>v!==null&&typeof v!=='string'&&typeof v!=='boolean'&&!(typeof v==='number'&&Number.isFinite(v)))))throw new Error('Invalid table '+title);}
@@ -381,9 +383,10 @@ export async function loadAssetValues(id:string):Promise<AssetValue[]>{
 }
 export async function saveAsset(id:string,a:Asset){
  if(!a.name.trim()||!a.kind.trim())throw new Error('Enter an asset name and type');
- if((await loadAssets(id)).some(x=>x.id!==a.id&&x.name.toLowerCase()===a.name.trim().toLowerCase()))throw new Error('Asset name already exists');
+ const existing=await loadAssets(id);if(existing.some(x=>x.id!==a.id&&x.name.toLowerCase()===a.name.trim().toLowerCase()))throw new Error('Asset name already exists');
  await ensureAssetTable(id,'Assets',assetHeader);await request('/'+encodeURIComponent(id)+'/values/Assets!A1:E:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS','POST',{values:[[a.id,a.name.trim(),a.kind.trim(),a.liquid,a.active]]});
  const check=(await loadAssets(id)).find(x=>x.id===a.id);if(!check||check.name!==a.name.trim()||check.kind!==a.kind.trim()||check.active!==a.active||check.liquid!==a.liquid)throw new Error('Asset verification failed');
+ await recordLifecycle(id,'asset',a.id,existing.find(x=>x.id===a.id)?.active,a.active);
 }
 export async function saveAssetValue(id:string,v:AssetValue){
  const cents=Math.round(v.amount*100);if(!/^\d{4}-\d{2}-\d{2}$/.test(v.date)||!Number.isFinite(Date.parse(v.date))||new Date(v.date).toISOString().slice(0,10)!==v.date||!Number.isSafeInteger(cents)||cents<0)throw new Error('Invalid valuation date or amount');
@@ -400,7 +403,7 @@ export async function exportPrivateDatabase(id:string){
  await validateBudget(id);
  const p='/'+encodeURIComponent(id),info=await request(p+'?fields=sheets.properties.title');
  const titles:string[]=(info.sheets??[]).map((s:{properties:{title:string}})=>s.properties.title);
- const allowed=new Set(['Metadata','Categories','MonthlyBudget','MinimumBudget','Debts','PaymentSchedule','SourceHistory','SourcePlans','SourceSubscriptions','SourceBudget','SourceDebtSnapshots','Setup','Promotions','MonthVisibility','IncomeSchedules','Assets','AssetValues','DebtValues']);
+ const allowed=new Set(['Metadata','Categories','MonthlyBudget','MinimumBudget','Debts','PaymentSchedule','SourceHistory','SourcePlans','SourceSubscriptions','SourceBudget','SourceDebtSnapshots','Setup','Promotions','MonthVisibility','IncomeSchedules','Assets','AssetValues','DebtValues','AccountLifecycle']);
  if(titles.some(t=>!allowed.has(t)))throw new Error('Backup cannot safely include unknown tables: '+titles.filter(t=>!allowed.has(t)).join(', '));
  const data=await request(p+'/values:batchGet?'+titles.map(t=>'ranges='+encodeURIComponent("'"+t+"'")).join('&')+'&valueRenderOption=UNFORMATTED_VALUE');
  const tables:Record<string,unknown[][]>={};
@@ -420,4 +423,17 @@ export async function saveDebtValue(id:string,v:DebtValue){
  await ensureAssetTable(id,'DebtValues',debtValueHeader);
  await request('/'+encodeURIComponent(id)+'/values/DebtValues!A1:D:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS','POST',{values:[[v.id,v.debtId,v.date,cents]]});
  if(!(await loadDebtValues(id)).some(x=>x.debtId===v.debtId&&x.date===v.date&&x.amount===cents/100))throw new Error('Debt balance verification failed');
+}
+
+export type LifecycleEvent={kind:'asset'|'debt';accountId:string;date:string;active:boolean};
+const lifecycleHeader=['kind','account_id','date','active'];
+export async function loadLifecycle(id:string):Promise<LifecycleEvent[]>{
+ const rows=await optionalTable(id,'AccountLifecycle',lifecycleHeader);
+ return rows.map(r=>{if((r[0]!=='asset'&&r[0]!=='debt')||typeof r[1]!=='string'||typeof r[2]!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(r[2])||typeof r[3]!=='boolean')throw new Error('Invalid account lifecycle record');return {kind:r[0],accountId:r[1],date:r[2],active:r[3]}});
+}
+async function recordLifecycle(id:string,kind:LifecycleEvent['kind'],accountId:string,previous:boolean|undefined,active:boolean){
+ if(previous===active)return;
+ await ensureAssetTable(id,'AccountLifecycle',lifecycleHeader);
+ const date=localDebtDate();
+ await request('/'+encodeURIComponent(id)+'/values/AccountLifecycle!A1:D:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS','POST',{values:[[kind,accountId,date,active]]});
 }
