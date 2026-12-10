@@ -63,7 +63,7 @@ async function validateBudget(id:string){
  if(JSON.stringify(h?.values?.[0])!==JSON.stringify(['id','period','category_id','planned_cents','actual_cents','updated_at']))throw new Error('Invalid budget header');
 }
 export type Category={id:string;name:string;kind:'income'|'expense';active:boolean;start:string;end:string;defaultCents:number};
-export type BudgetRow=Category & {planned:number;actual:number;hidden?:boolean};
+export type BudgetRow=Category & {planned:number;actual:number;hidden?:boolean;recorded?:boolean};
 export async function listCategories(id:string):Promise<Category[]>{
  const result=await request('/'+encodeURIComponent(id)+'/values/Categories!A1:G?valueRenderOption=UNFORMATTED_VALUE');
  if(JSON.stringify(result.values?.[0]?.slice(0,4))!==JSON.stringify(['id','name','kind','active']))throw new Error('Invalid categories header');
@@ -77,6 +77,12 @@ export async function addCategory(id:string,name:string,kind:Category['kind']){
  await request('/'+encodeURIComponent(id)+'/values/Categories!A1:D:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS','POST',{values:[[key,name,kind,true]]});
  if(!(await listCategories(id)).some(c=>c.id===key&&c.name===name&&c.kind===kind))throw new Error('Category verification failed');
 }
+export function categoryApplies(c:Category,period:string,schedules:IncomeSchedule[]):boolean{
+ if(!c.active)return false;
+ const own=c.kind==='income'?schedules.filter(s=>s.categoryId===c.id):[];
+ if(own.length)return own.some(s=>incomePaymentDates(s,period).length>0);
+ return (!c.start||period>=c.start)&&(!c.end||period<=c.end);
+}
 export async function loadMonth(id:string,period:string):Promise<BudgetRow[]>{
  await validateBudget(id);
  const categories=await listCategories(id);
@@ -85,7 +91,7 @@ export async function loadMonth(id:string,period:string):Promise<BudgetRow[]>{
  const records=new Map<string,unknown[]>();
  for(const r of result.values??[])if(r[1]===period)records.set(r[2],r);
  for(const key of records.keys())if(!categories.some(c=>c.id===key))throw new Error('Budget references missing category');
- return categories.filter(c=>(c.active&&(!c.start||period>=c.start)&&(!c.end||period<=c.end))||records.has(c.id)||c.kind==='income'&&schedules.some(s=>s.categoryId===c.id)).map(c=>{const r=records.get(c.id);if(r&&(!Number.isSafeInteger(r[3])||!Number.isSafeInteger(r[4])))throw new Error('Invalid stored amount');return {...c,hidden:!!hidden.get(period+'|'+c.id),planned:c.kind==='income'?incomePlan(c,period,schedules):r?Number(r[3])/100:c.defaultCents/100,actual:r?Number(r[4])/100:0}})
+ return categories.filter(c=>categoryApplies(c,period,schedules)||records.has(c.id)).map(c=>{const r=records.get(c.id);if(r&&(!Number.isSafeInteger(r[3])||!Number.isSafeInteger(r[4])))throw new Error('Invalid stored amount');return {...c,recorded:!!r,hidden:!!hidden.get(period+'|'+c.id),planned:c.kind==='income'?incomePlan(c,period,schedules):r?Number(r[3])/100:c.defaultCents/100,actual:r?Number(r[4])/100:0}})
 }
 export async function saveMonth(id:string,period:string,rows:BudgetRow[]){
  await validateBudget(id);
@@ -127,7 +133,7 @@ export async function loadYear(id:string,year:number):Promise<AnnualMonth[]>{
  for(const r of result.values??[])if(typeof r[1]==='string'&&r[1].startsWith(year+'-'))records.set(r[1]+'|'+r[2],r);
  for(const r of records.values())if(!categories.some(c=>c.id===r[2])||!Number.isSafeInteger(r[3])||!Number.isSafeInteger(r[4]))throw new Error('Invalid annual budget record');
  return Array.from({length:12},(_,i)=>{const period=year+'-'+String(i+1).padStart(2,'0');let pi=0,pe=0,ai=0,ae=0,saved=0,expected=0;
- for(const c of categories){const r=records.get(period+'|'+c.id);if(!r&&(!c.active||(c.start&&period<c.start)||(c.end&&period>c.end))&&!(c.kind==='income'&&schedules.some(s=>s.categoryId===c.id)))continue;expected++;const p=c.kind==='income'?Math.round(incomePlan(c,period,schedules)*100):r?Number(r[3]):c.defaultCents;if(c.kind==='income')pi+=p;else pe+=p;if(r){saved++;if(c.kind==='income')ai+=Number(r[4]);else ae+=Number(r[4]);}}
+ for(const c of categories){const r=records.get(period+'|'+c.id);if(!r&&!categoryApplies(c,period,schedules))continue;expected++;const p=c.kind==='income'?Math.round(incomePlan(c,period,schedules)*100):r?Number(r[3]):c.defaultCents;if(c.kind==='income')pi+=p;else pe+=p;if(r){saved++;if(c.kind==='income')ai+=Number(r[4]);else ae+=Number(r[4]);}}
  return {period,plannedIncome:pi/100,plannedExpenses:pe/100,actualIncome:saved?ai/100:null,actualExpenses:saved?ae/100:null,saved,expected};});
 }
 
