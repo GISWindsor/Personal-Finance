@@ -263,7 +263,7 @@ export async function importPrivateDatabase(raw:unknown):Promise<string>{
  if(!raw||typeof raw!=='object')throw new Error('Invalid import package');
  const pkg=raw as {format:string;tables:Record<string,unknown[][]>};
  if(pkg.format!=='personal-finance-import-v1'||!pkg.tables)throw new Error('Unsupported import format');
- const allowed=['Metadata','Categories','MonthlyBudget','MinimumBudget','Debts','PaymentSchedule','SourceHistory','SourcePlans','SourceSubscriptions','SourceBudget','SourceDebtSnapshots','Setup','Promotions','MonthVisibility','IncomeSchedules','Assets','AssetValues'];
+ const allowed=['Metadata','Categories','MonthlyBudget','MinimumBudget','Debts','PaymentSchedule','SourceHistory','SourcePlans','SourceSubscriptions','SourceBudget','SourceDebtSnapshots','Setup','Promotions','MonthVisibility','IncomeSchedules','Assets','AssetValues','DebtValues'];
  const entries=Object.entries(pkg.tables);
  if(!['Metadata','Categories','MonthlyBudget'].every(t=>Array.isArray(pkg.tables[t])))throw new Error('Required tables missing');
  for(const [title,rows] of entries){if(!allowed.includes(title)||!Array.isArray(rows)||!rows.length||rows.length>50000||rows.some(r=>!Array.isArray(r)||r.length>100||r.some(v=>v!==null&&typeof v!=='string'&&typeof v!=='boolean'&&!(typeof v==='number'&&Number.isFinite(v)))))throw new Error('Invalid table '+title);}
@@ -394,10 +394,24 @@ export async function exportPrivateDatabase(id:string){
  await validateBudget(id);
  const p='/'+encodeURIComponent(id),info=await request(p+'?fields=sheets.properties.title');
  const titles:string[]=(info.sheets??[]).map((s:{properties:{title:string}})=>s.properties.title);
- const allowed=new Set(['Metadata','Categories','MonthlyBudget','MinimumBudget','Debts','PaymentSchedule','SourceHistory','SourcePlans','SourceSubscriptions','SourceBudget','SourceDebtSnapshots','Setup','Promotions','MonthVisibility','IncomeSchedules','Assets','AssetValues']);
+ const allowed=new Set(['Metadata','Categories','MonthlyBudget','MinimumBudget','Debts','PaymentSchedule','SourceHistory','SourcePlans','SourceSubscriptions','SourceBudget','SourceDebtSnapshots','Setup','Promotions','MonthVisibility','IncomeSchedules','Assets','AssetValues','DebtValues']);
  if(titles.some(t=>!allowed.has(t)))throw new Error('Backup cannot safely include unknown tables: '+titles.filter(t=>!allowed.has(t)).join(', '));
  const data=await request(p+'/values:batchGet?'+titles.map(t=>'ranges='+encodeURIComponent("'"+t+"'")).join('&')+'&valueRenderOption=UNFORMATTED_VALUE');
  const tables:Record<string,unknown[][]>={};
  titles.forEach((t,i)=>{const rows=data.valueRanges?.[i]?.values;if(rows?.length)tables[t]=rows});
  return {format:'personal-finance-import-v1',exportedAt:new Date().toISOString(),tables};
+}
+
+export type DebtValue={id:string;debtId:string;date:string;amount:number};
+const debtValueHeader=['id','debt_id','date','amount_cents'];
+export async function loadDebtValues(id:string):Promise<DebtValue[]>{
+ const rows=await optionalTable(id,'DebtValues',debtValueHeader),out=new Map<string,DebtValue>();
+ for(const r of rows){if(typeof r[0]!=='string'||typeof r[1]!=='string'||typeof r[2]!=='string'||!Number.isSafeInteger(r[3])||Number(r[3])<0)throw new Error('Invalid debt valuation');out.set(r[1]+'|'+r[2],{id:r[0],debtId:r[1],date:r[2],amount:Number(r[3])/100})}return [...out.values()];
+}
+export async function saveDebtValue(id:string,v:DebtValue){
+ const cents=Math.round(v.amount*100);if(!/^\d{4}-\d{2}-\d{2}$/.test(v.date)||!Number.isFinite(Date.parse(v.date))||new Date(v.date).toISOString().slice(0,10)!==v.date||!Number.isSafeInteger(cents)||cents<0)throw new Error('Invalid balance date or amount');
+ if(!(await loadDebts(id)).some(d=>d.id===v.debtId))throw new Error('Debt not found');
+ await ensureAssetTable(id,'DebtValues',debtValueHeader);
+ await request('/'+encodeURIComponent(id)+'/values/DebtValues!A1:D:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS','POST',{values:[[v.id,v.debtId,v.date,cents]]});
+ if(!(await loadDebtValues(id)).some(x=>x.debtId===v.debtId&&x.date===v.date&&x.amount===cents/100))throw new Error('Debt balance verification failed');
 }
