@@ -37,7 +37,7 @@ async function request(path:string,method='GET',body?:unknown){
  try{const result=await entry.promise;entry.until=Date.now()+120000;return result}catch(e){if(readCache.get(path)===entry)readCache.delete(path);throw e}
 }
 export function refreshDatabaseCache(){clearReads()}
-export async function createDemoSheet():Promise<string>{const result=await request('','POST',{properties:{title:'Personal Finance - Synthetic Test'},sheets:[{properties:{title:'Setup'}}]});return result.spreadsheetId}
+export async function createDemoSheet():Promise<string>{const result=await request('','POST',{properties:{title:'Personal Finance - New - '+importTimestamp()},sheets:[{properties:{title:'Setup'}}]});return result.spreadsheetId}
 export type DemoRow={name:string;planned:number;actual:number};
 export async function writeDemo(id:string,rows:DemoRow[]){await request('/'+encodeURIComponent(id)+'/values/DemoBudget!A1:C5?valueInputOption=RAW','PUT',{values:[['Category','Planned','Actual'],...rows.map(r=>[r.name,r.planned,r.actual])]})}
 export async function readDemo(id:string):Promise<DemoRow[]>{const result=await request('/'+encodeURIComponent(id)+'/values/DemoBudget!A2:C5?valueRenderOption=UNFORMATTED_VALUE');return (result.values??[]).map((r:unknown[])=>{if(typeof r[0]!=='string'||typeof r[1]!=='number'||typeof r[2]!=='number'||!Number.isFinite(r[1])||!Number.isFinite(r[2]))throw new Error('Invalid demo budget row');return {name:r[0],planned:r[1],actual:r[2]}})}
@@ -457,7 +457,15 @@ export async function discoverDatabases():Promise<{id:string;name:string}[]>{
  const res=await fetch('https://www.googleapis.com/drive/v3/files?'+params,{headers:{Authorization:'Bearer '+auth},cache:'no-store'});
  if(!res.ok)throw new Error('Database discovery failed ('+res.status+')');
  const data=await res.json();if(token!==auth)throw new Error('Google connection changed');
- for(const file of data.files??[])if(typeof file.id==='string'&&typeof file.name==='string'&&file.name.startsWith('Personal Finance'))files.push(file);
+ for(const file of data.files??[]){
+ if(typeof file.id!=='string'||typeof file.name!=='string')continue;
+ const info=await request('/'+encodeURIComponent(file.id)+'?fields=sheets.properties.title');
+ const names=(info.sheets??[]).map((sheet:{properties:{title:string}})=>sheet.properties.title);
+ if(!['Metadata','Categories','MonthlyBudget'].every(name=>names.includes(name)))continue;
+ try{await verifyDatabase(file.id)}catch(e){if(e instanceof Error&&/Unsupported or incomplete database schema|Invalid budget header|Invalid categories header|Invalid category record/.test(e.message))continue;throw e}
+ if(token!==auth)throw new Error('Google connection changed');
+ files.push({id:file.id,name:file.name});
+ }
  page=data.nextPageToken??'';
  }while(page);
  return files.sort((a,b)=>a.name.localeCompare(b.name)||a.id.localeCompare(b.id));
