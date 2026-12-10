@@ -139,3 +139,14 @@ button:disabled{opacity:.48;cursor:not-allowed}
 .income-received input[type=number]{width:145px;max-width:100%;text-align:right;font-variant-numeric:tabular-nums}
 .income-schedule-editor .schedule-ended td:not(:last-child){color:#94a3b8}
 .income-schedule-editor>table th:nth-child(2),.income-schedule-editor>table td:nth-child(2){text-align:right}
+
+.income-schedule-form{margin:12px 0}
+.income-schedule-form>article{padding:16px}
+.income-schedule-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px 18px;max-width:1100px}
+.income-schedule-fields label{display:flex;flex-direction:column;gap:6px;font-size:13px;color:#a8b6ca;min-width:0}
+.income-schedule-fields input,.income-schedule-fields select{box-sizing:border-box;width:100%;min-width:0;height:38px;margin:0;padding:7px 10px;border:1px solid #475569;border-radius:6px;background:#1e293b;color:#e2e8f0;font:inherit;color-scheme:dark}
+.income-schedule-fields input[type=number]{font-variant-numeric:tabular-nums}
+.income-schedule-form .schedule-help{font-size:12px;color:#94a3b8;margin:14px 0;max-width:1100px}
+.schedule-form-actions{display:flex;gap:8px}
+@media(max-width:800px){.income-schedule-fields{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:480px){.income-schedule-fields{grid-template-columns:1fr}}
