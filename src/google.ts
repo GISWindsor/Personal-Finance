@@ -302,13 +302,13 @@ export async function repairHistory(id:string,raw:unknown){
 }
 
 export type HistoryYear={year:number;months:number;income:number|null;expenses:number|null;incomeMonths:number;expenseMonths:number};
-export async function loadFinancialHistory(id:string):Promise<HistoryYear[]>{
+export async function loadFinancialHistory(id:string,from='',to=''):Promise<HistoryYear[]>{
  await validateBudget(id);const categories=new Map((await listCategories(id)).map(c=>[c.id,c.kind]));
  const result=await request('/'+encodeURIComponent(id)+'/values/MonthlyBudget!A2:F?valueRenderOption=UNFORMATTED_VALUE');
  const latest=new Map<string,unknown[]>();
  for(const r of result.values??[]){if(typeof r[1]!=='string'||!/^\d{4}-(0[1-9]|1[0-2])$/.test(r[1])||!categories.has(r[2])||!Number.isSafeInteger(r[4]))throw new Error('Invalid historical budget record');latest.set(r[1]+'|'+r[2],r);}
  const years=new Map<number,{months:Set<string>;incomeMonths:Set<string>;expenseMonths:Set<string>;income:number;expenses:number}>();
- for(const r of latest.values()){const period=String(r[1]),year=Number(period.slice(0,4));let y=years.get(year);if(!y){y={months:new Set(),incomeMonths:new Set(),expenseMonths:new Set(),income:0,expenses:0};years.set(year,y)}y.months.add(period);if(categories.get(String(r[2]))==='income'){y.income+=Number(r[4]);y.incomeMonths.add(period)}else{y.expenses+=Number(r[4]);y.expenseMonths.add(period)}}
+ for(const r of latest.values()){const period=String(r[1]),year=Number(period.slice(0,4));if((from&&period<from)||(to&&period>to))continue;let y=years.get(year);if(!y){y={months:new Set(),incomeMonths:new Set(),expenseMonths:new Set(),income:0,expenses:0};years.set(year,y)}y.months.add(period);if(categories.get(String(r[2]))==='income'){y.income+=Number(r[4]);y.incomeMonths.add(period)}else{y.expenses+=Number(r[4]);y.expenseMonths.add(period)}}
  return Array.from(years,([year,y])=>({year,months:y.months.size,income:y.incomeMonths.size?y.income/100:null,expenses:y.expenseMonths.size?y.expenses/100:null,incomeMonths:y.incomeMonths.size,expenseMonths:y.expenseMonths.size})).sort((a,b)=>a.year-b.year);
 }
 
