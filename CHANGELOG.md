@@ -1,5 +1,12 @@
 # Finance Manager changelog
 
+## 0.2.1 — Maintenance release candidate
+- Timestamp imported database names using local import time, including milliseconds.
+- Show hidden expense category counts in budget totals only when applicable.
+- Both changes passed automated build and tests. Existing database records and names are unchanged.
+- Production deployment awaits explicit owner approval.
+
+
 ## 0.2.0 — Accepted release candidate; production approval pending
 - Independently passed the final data-integrity gate (8/8) on development commit `232cd798591847d8d50f6574653bba4a66e72ad7`.
 - Corrected monthly budget persistence: untouched actuals remain missing; planned-only changes, explicit zero, nonzero and clearing a recorded actual retain distinct semantics.
