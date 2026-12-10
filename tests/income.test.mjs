@@ -14,3 +14,14 @@ test('missing actuals differ from explicitly recorded zero',()=>{const missing=[
 
 test('annual and income reporting preserve missing versus saved zero independently',()=>{assert.equal(recordedAmount(0,0),null);assert.equal(recordedAmount(0,1),0);assert.equal(recordedNet(0,null),null);assert.equal(recordedNet(null,0),null);assert.equal(recordedNet(0,0),0);assert.equal(recordedNet(2000,1500),500);assert.equal(recordedSum([null,null]),null);assert.equal(recordedSum([null,0]),0);assert.equal(recordedSum([500,null,-100]),400)});
 test('annual known net excludes months with only one recorded side',()=>{const months=[[2000,1500],[0,null],[null,100],[null,null],[0,0]];assert.equal(recordedSum(months.map(([i,e])=>recordedNet(i,e))),500)});
+
+import {actualRecorded,validActual,budgetActualCell} from '../src/google.ts';
+test('planned-only saves preserve missing actuals and explicit zero',()=>{
+ assert.equal(budgetActualCell({actual:0,recorded:false}),'');
+ assert.equal(budgetActualCell({actual:0,recorded:true}),0);
+ assert.equal(budgetActualCell({actual:25,recorded:true}),2500);
+ assert.equal(actualRecorded(''),false);
+ assert.equal(actualRecorded(0),true);
+ assert.equal(validActual(''),true);
+ assert.equal(validActual('0'),false);
+});
