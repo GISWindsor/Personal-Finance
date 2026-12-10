@@ -132,9 +132,9 @@ export async function loadYear(id:string,year:number):Promise<AnnualMonth[]>{
  const records=new Map<string,unknown[]>();
  for(const r of result.values??[])if(typeof r[1]==='string'&&r[1].startsWith(year+'-'))records.set(r[1]+'|'+r[2],r);
  for(const r of records.values())if(!categories.some(c=>c.id===r[2])||!Number.isSafeInteger(r[3])||!Number.isSafeInteger(r[4]))throw new Error('Invalid annual budget record');
- return Array.from({length:12},(_,i)=>{const period=year+'-'+String(i+1).padStart(2,'0');let pi=0,pe=0,ai=0,ae=0,saved=0,expected=0;
- for(const c of categories){const r=records.get(period+'|'+c.id);if(!r&&!categoryApplies(c,period,schedules))continue;expected++;const p=c.kind==='income'?Math.round(incomePlan(c,period,schedules)*100):r?Number(r[3]):c.defaultCents;if(c.kind==='income')pi+=p;else pe+=p;if(r){saved++;if(c.kind==='income')ai+=Number(r[4]);else ae+=Number(r[4]);}}
- return {period,plannedIncome:pi/100,plannedExpenses:pe/100,actualIncome:saved?ai/100:null,actualExpenses:saved?ae/100:null,saved,expected};});
+ return Array.from({length:12},(_,i)=>{const period=year+'-'+String(i+1).padStart(2,'0');let pi=0,pe=0,ai=0,ae=0,saved=0,expected=0,si=0,se=0;
+ for(const c of categories){const r=records.get(period+'|'+c.id);if(!r&&!categoryApplies(c,period,schedules))continue;expected++;const p=c.kind==='income'?Math.round(incomePlan(c,period,schedules)*100):r?Number(r[3]):c.defaultCents;if(c.kind==='income')pi+=p;else pe+=p;if(r){saved++;if(c.kind==='income'){ai+=Number(r[4]);si++}else{ae+=Number(r[4]);se++}}}
+ return {period,plannedIncome:pi/100,plannedExpenses:pe/100,actualIncome:recordedAmount(ai/100,si),actualExpenses:recordedAmount(ae/100,se),saved,expected};});
 }
 
 export async function loadMinimums(id:string):Promise<Record<string,number>>{
@@ -473,3 +473,7 @@ export function hasRecordedActual(rows:Pick<BudgetRow,'kind'|'recorded'>[],kind:
  const income=rows.some(r=>r.kind==='income'&&r.recorded===true),expense=rows.some(r=>r.kind==='expense'&&r.recorded===true);
  return kind==='income'?income:kind==='expense'?expense:income&&expense;
 }
+
+export function recordedAmount(total:number,count:number):number|null{return count>0?total:null}
+export function recordedNet(income:number|null,expenses:number|null):number|null{return income===null||expenses===null?null:Math.round((income-expenses)*100)/100}
+export function recordedSum(values:(number|null)[]):number|null{return recordedAmount(values.reduce<number>((sum,v)=>sum+Math.round((v??0)*100),0)/100,values.filter(v=>v!==null).length)}
