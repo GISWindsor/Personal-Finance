@@ -263,13 +263,13 @@ export async function importPrivateDatabase(raw:unknown):Promise<string>{
  if(!raw||typeof raw!=='object')throw new Error('Invalid import package');
  const pkg=raw as {format:string;tables:Record<string,unknown[][]>};
  if(pkg.format!=='personal-finance-import-v1'||!pkg.tables)throw new Error('Unsupported import format');
- const allowed=['Metadata','Categories','MonthlyBudget','MinimumBudget','Debts','PaymentSchedule','SourceHistory','SourcePlans','SourceSubscriptions','SourceBudget','SourceDebtSnapshots'];
+ const allowed=['Metadata','Categories','MonthlyBudget','MinimumBudget','Debts','PaymentSchedule','SourceHistory','SourcePlans','SourceSubscriptions','SourceBudget','SourceDebtSnapshots','Setup','Promotions','MonthVisibility','IncomeSchedules','Assets','AssetValues'];
  const entries=Object.entries(pkg.tables);
- if(!['Metadata','Categories','MonthlyBudget','Debts'].every(t=>Array.isArray(pkg.tables[t])))throw new Error('Required tables missing');
+ if(!['Metadata','Categories','MonthlyBudget'].every(t=>Array.isArray(pkg.tables[t])))throw new Error('Required tables missing');
  for(const [title,rows] of entries){if(!allowed.includes(title)||!Array.isArray(rows)||!rows.length||rows.length>50000||rows.some(r=>!Array.isArray(r)||r.length>100||r.some(v=>v!==null&&typeof v!=='string'&&typeof v!=='boolean'&&!(typeof v==='number'&&Number.isFinite(v)))))throw new Error('Invalid table '+title);}
  const created=await request('','POST',{properties:{title:'Personal Finance - Imported Records'},sheets:entries.map(([title,rows])=>({properties:{title,gridProperties:{rowCount:Math.max(1000,rows.length+100),columnCount:Math.max(26,...rows.map(r=>r.length))}}}))});
  const id=created.spreadsheetId,p='/'+encodeURIComponent(id);
- try{for(const [title,rows] of entries){for(let i=0;i<rows.length;i+=500){await request(p+'/values/'+title+'!A'+(i+1)+'?valueInputOption=RAW','PUT',{values:rows.slice(i,i+500).map(r=>r.map(v=>v??''))});}const check=await request(p+'/values/'+title+'!A1:A'+rows.length+'?valueRenderOption=UNFORMATTED_VALUE');if(check.values?.length!==rows.length)throw new Error('Row count verification failed for '+title);}
+ try{for(const [title,rows] of entries){for(let i=0;i<rows.length;i+=500){await request(p+'/values/'+title+'!A'+(i+1)+'?valueInputOption=RAW','PUT',{values:rows.slice(i,i+500).map(r=>r.map(v=>v??''))});}const check=await request(p+'/values/'+title+'!A1:A'+rows.length+'?valueRenderOption=UNFORMATTED_VALUE');if(JSON.stringify((check.values??[]).map((r:unknown[])=>r[0]??''))!==JSON.stringify(rows.map(r=>r[0]??'')))throw new Error('Row count verification failed for '+title);}
  await validateBudget(id);await listCategories(id);await loadDebts(id);return id;
  }catch(e){throw new Error('Import incomplete; original database unchanged. New spreadsheet ID: '+id+'. '+(e instanceof Error?e.message:String(e)))}
 }
@@ -388,4 +388,16 @@ export async function saveAssetValue(id:string,v:AssetValue){
 export function assetSummary(assets:Asset[],values:AssetValue[],date:string){
  const rows=assets.filter(a=>a.active).map(a=>({...a,value:values.filter(v=>v.assetId===a.id&&v.date<=date).sort((a,b)=>b.date.localeCompare(a.date))[0]}));
  return {rows,total:rows.reduce((s,a)=>s+(a.value?.amount??0),0),liquid:rows.reduce((s,a)=>s+(a.liquid?a.value?.amount??0:0),0),missing:rows.filter(a=>!a.value).length};
+}
+
+export async function exportPrivateDatabase(id:string){
+ await validateBudget(id);
+ const p='/'+encodeURIComponent(id),info=await request(p+'?fields=sheets.properties.title');
+ const titles:string[]=(info.sheets??[]).map((s:{properties:{title:string}})=>s.properties.title);
+ const allowed=new Set(['Metadata','Categories','MonthlyBudget','MinimumBudget','Debts','PaymentSchedule','SourceHistory','SourcePlans','SourceSubscriptions','SourceBudget','SourceDebtSnapshots','Setup','Promotions','MonthVisibility','IncomeSchedules','Assets','AssetValues']);
+ if(titles.some(t=>!allowed.has(t)))throw new Error('Backup cannot safely include unknown tables: '+titles.filter(t=>!allowed.has(t)).join(', '));
+ const data=await request(p+'/values:batchGet?'+titles.map(t=>'ranges='+encodeURIComponent("'"+t+"'")).join('&')+'&valueRenderOption=UNFORMATTED_VALUE');
+ const tables:Record<string,unknown[][]>={};
+ titles.forEach((t,i)=>{const rows=data.valueRanges?.[i]?.values;if(rows?.length)tables[t]=rows});
+ return {format:'personal-finance-import-v1',exportedAt:new Date().toISOString(),tables};
 }
