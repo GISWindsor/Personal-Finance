@@ -29,6 +29,8 @@ jobs:
           node-version: '22'
       - run: npm install --ignore-scripts --no-audit --no-fund && npm run build
         working-directory: preview
+      - run: npm test
+        working-directory: preview
       - run: npm install --ignore-scripts --no-audit --no-fund && npm run build
         working-directory: stable
       - run: |
