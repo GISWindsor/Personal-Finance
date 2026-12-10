@@ -214,3 +214,10 @@ button:disabled{opacity:.48;cursor:not-allowed}
 .scenario-table tfoot{font-weight:600;border-top:1px solid #475569}
 .scenario-save:not(:disabled){background:#17665f;border-color:#25887d;color:white}
 @media(max-width:800px){.scenario-view .scenario-summary{grid-template-columns:1fr}}
+
+/* Release acceptance: bounded long tables and active database context */
+main>header .tag{max-width: min(42vw,360px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.scenario-table-scroll{overflow:auto;max-height: min(65vh,640px);scrollbar-gutter:stable}
+.scenario-table-scroll thead th{position:sticky;top:0;z-index:2;background:#202939;box-shadow:0 1px 0 #475569}
+.scenario-table-scroll tfoot td,.scenario-table-scroll tfoot th{position:sticky;bottom:0;background:#202939;box-shadow:0 -1px 0 #475569}
+.scenario-table-scroll td,.scenario-table-scroll th{font-variant-numeric:tabular-nums}
