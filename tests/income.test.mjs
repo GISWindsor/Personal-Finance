@@ -25,3 +25,13 @@ test('planned-only saves preserve missing actuals and explicit zero',()=>{
  assert.equal(validActual(''),true);
  assert.equal(validActual('0'),false);
 });
+
+import {validDatabaseStructure} from '../src/google.ts';
+test('database discovery requires current schema and all required headers',()=>{
+ const valid=[{values:[['key','value'],['schema_version',1]]},{values:[['id','period','category_id','planned_cents','actual_cents','updated_at']]},{values:[['id','name','kind','active']]}];
+ assert.equal(validDatabaseStructure(valid),true);
+ assert.equal(validDatabaseStructure(valid.slice(0,2)),false);
+ assert.equal(validDatabaseStructure([{values:[['key','value'],['schema_version',2]]},...valid.slice(1)]),false);
+ assert.equal(validDatabaseStructure([valid[0],{values:[['wrong']]},valid[2]]),false);
+ assert.equal(validDatabaseStructure([]),false);
+});

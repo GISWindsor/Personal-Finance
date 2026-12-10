@@ -43,7 +43,7 @@ jobs:
           mkdir -p site/preview/branches/feature--application-foundation
           cp -r stable/dist/. site/
           touch site/.nojekyll
-          printf '{"revision":"%s","candidate":"%s"}\n' "$(git -C stable rev-parse HEAD)" '5e9e39ba9df9ee714a9a5838155fd151a87f8f3d' > site/revision.json
+          printf '{"revision":"%s","candidate":"%s"}\n' "$(git -C stable rev-parse HEAD)" 'aa4a7234fbebdf7d07e6e52431e2a07c1c51c63c' > site/revision.json
           cp -r preview/dist/. site/preview/branches/feature--application-foundation/
           printf '%s\n' '<!doctype html><meta charset="utf-8"><title>Finance previews</title><h1>Development previews</h1><a href="./feature--application-foundation/">Application foundation</a>' > site/preview/branches/index.html
       - uses: actions/upload-pages-artifact@v3

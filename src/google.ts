@@ -37,7 +37,7 @@ async function request(path:string,method='GET',body?:unknown){
  try{const result=await entry.promise;entry.until=Date.now()+120000;return result}catch(e){if(readCache.get(path)===entry)readCache.delete(path);throw e}
 }
 export function refreshDatabaseCache(){clearReads()}
-export async function createDemoSheet():Promise<string>{const result=await request('','POST',{properties:{title:'Finance Manager - Private Database'},sheets:[{properties:{title:'Setup'}}]});return result.spreadsheetId}
+export async function createDemoSheet():Promise<string>{const result=await request('','POST',{properties:{title:'Personal Finance - New - '+importTimestamp()},sheets:[{properties:{title:'Setup'}}]});return result.spreadsheetId}
 export type DemoRow={name:string;planned:number;actual:number};
 export async function writeDemo(id:string,rows:DemoRow[]){await request('/'+encodeURIComponent(id)+'/values/DemoBudget!A1:C5?valueInputOption=RAW','PUT',{values:[['Category','Planned','Actual'],...rows.map(r=>[r.name,r.planned,r.actual])]})}
 export async function readDemo(id:string):Promise<DemoRow[]>{const result=await request('/'+encodeURIComponent(id)+'/values/DemoBudget!A2:C5?valueRenderOption=UNFORMATTED_VALUE');return (result.values??[]).map((r:unknown[])=>{if(typeof r[0]!=='string'||typeof r[1]!=='number'||typeof r[2]!=='number'||!Number.isFinite(r[1])||!Number.isFinite(r[2]))throw new Error('Invalid demo budget row');return {name:r[0],planned:r[1],actual:r[2]}})}
@@ -105,7 +105,7 @@ export async function saveMonth(id:string,period:string,rows:BudgetRow[]){
  const result=await request('/'+encodeURIComponent(id)+'/values/MonthlyBudget!A1:F:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS','POST',{values});if(result.updates?.updatedRows!==rows.length)throw new Error('Unexpected saved row count');
  const verified=await loadMonth(id,period);if(values.some(v=>!verified.some(r=>r.id===v[2]&&Math.round(r.planned*100)===v[3]&&budgetActualCell(r)===v[4])))throw new Error('Save verification failed');
 }
-export async function verifyDatabase(id:string){await validateBudget(id);await listCategories(id);}
+export async function verifyDatabase(id:string){if(!token||!demoOriginAllowed()||Date.now()>=expires)throw new Error('Connect Google again.');const auth=token;invalidateReads('/'+encodeURIComponent(id));if(!await freshDatabaseStructure(id,auth))throw new Error('This spreadsheet is inaccessible or does not have the required Personal Finance database structure.');await listCategories(id);if(token!==auth)throw new Error('Google connection changed');}
 
 export async function updateCategory(id:string,key:string,name:string,active:boolean){
  name=name.trim();if(!name||name.length>100)throw new Error('Enter a category name of 1–100 characters');
@@ -448,18 +448,34 @@ async function recordLifecycle(id:string,kind:LifecycleEvent['kind'],accountId:s
  await request('/'+encodeURIComponent(id)+'/values/AccountLifecycle!A1:D:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS','POST',{values:[[kind,accountId,date,active]]});
 }
 
+export function validDatabaseStructure(ranges:any[]):boolean{
+ const metadata=ranges[0]?.values, budget=ranges[1]?.values?.[0], categories=ranges[2]?.values?.[0];
+ return metadata?.[1]?.[0]==='schema_version'&&metadata?.[1]?.[1]===1&&JSON.stringify(budget)===JSON.stringify(['id','period','category_id','planned_cents','actual_cents','updated_at'])&&JSON.stringify(categories)===JSON.stringify(['id','name','kind','active']);
+}
+async function freshDatabaseStructure(id:string,auth:string){
+ try{
+ const result=await networkRequest('/'+encodeURIComponent(id)+'/values:batchGet?ranges=Metadata!A1:B2&ranges=MonthlyBudget!A1:F1&ranges=Categories!A1:D1&valueRenderOption=UNFORMATTED_VALUE','GET',undefined,auth);
+ return validDatabaseStructure(result.valueRanges??[]);
+ }catch(e){if(e instanceof Error&&/Sheets request failed \((400|403|404)\)/.test(e.message))return false;throw e}
+}
 export async function discoverDatabases():Promise<{id:string;name:string}[]>{
  if(!demoOriginAllowed()||!token||Date.now()>=expires)throw new Error('Connect Google again.');
- const auth=token,files:{id:string;name:string}[]=[];let page='';
+ const auth=token,candidates:{id:string;name:string}[]=[],files:{id:string;name:string}[]=[];let page='';
  do{
  const params=new URLSearchParams({q:"trashed = false and mimeType = 'application/vnd.google-apps.spreadsheet'",fields:'nextPageToken,files(id,name)',pageSize:'100'});
  if(page)params.set('pageToken',page);
  const res=await fetch('https://www.googleapis.com/drive/v3/files?'+params,{headers:{Authorization:'Bearer '+auth},cache:'no-store'});
  if(!res.ok)throw new Error('Database discovery failed ('+res.status+')');
  const data=await res.json();if(token!==auth)throw new Error('Google connection changed');
- for(const file of data.files??[])if(typeof file.id==='string'&&typeof file.name==='string'&&(file.name.startsWith('Personal Finance')||file.name.startsWith('Finance Manager - Private Database')))files.push(file);
+ for(const file of data.files??[])if(typeof file.id==='string'&&typeof file.name==='string')candidates.push({id:file.id,name:file.name});
  page=data.nextPageToken??'';
  }while(page);
+ for(let i=0;i<candidates.length;i+=4){
+ const batch=candidates.slice(i,i+4);
+ const checks=await Promise.all(batch.map(file=>freshDatabaseStructure(file.id,auth)));
+ if(token!==auth)throw new Error('Google connection changed');
+ files.push(...batch.filter((_,j)=>checks[j]));
+ }
  return files.sort((a,b)=>a.name.localeCompare(b.name)||a.id.localeCompare(b.id));
 }
 

@@ -1,5 +1,12 @@
 # Finance Manager changelog
 
+## 0.2.2 — Database management stabilization
+- Discover authorized databases by fresh schema checks regardless of filename.
+- Timestamp new databases and refresh choices after import or manual opening.
+- Batch structural checks with bounded concurrency and separate discovery status.
+- Independent regression: 6 passed, 0 failed, 1 blocked; network interruption and C04 remain unverified.
+
+
 ## 0.2.1 — Maintenance release
 - Timestamp imported database names using local import time including milliseconds.
 - Display hidden expense category counts only when applicable.
