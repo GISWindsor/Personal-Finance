@@ -452,3 +452,13 @@ export async function discoverDatabases():Promise<{id:string;name:string}[]>{
  }while(page);
  return files.sort((a,b)=>a.name.localeCompare(b.name)||a.id.localeCompare(b.id));
 }
+
+export async function saveHistoricalLifecycle(id:string,event:LifecycleEvent){
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(event.date)||!Number.isFinite(Date.parse(event.date))||new Date(event.date).toISOString().slice(0,10)!==event.date||event.date>=localDebtDate())throw new Error('Choose a valid historical date before today');
+ const accounts=event.kind==='asset'?await loadAssets(id):await loadDebts(id);
+ if(!accounts.some(a=>a.id===event.accountId))throw new Error('Account not found');
+ await ensureAssetTable(id,'AccountLifecycle',lifecycleHeader);
+ await request('/'+encodeURIComponent(id)+'/values/AccountLifecycle!A1:D:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS','POST',{values:[[event.kind,event.accountId,event.date,event.active]]});
+ const check=(await loadLifecycle(id)).filter(e=>e.kind===event.kind&&e.accountId===event.accountId&&e.date===event.date).at(-1);
+ if(!check||check.active!==event.active)throw new Error('Historical status verification failed');
+}
