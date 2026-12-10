@@ -35,3 +35,13 @@ test('database discovery requires current schema and all required headers',()=>{
  assert.equal(validDatabaseStructure([valid[0],{values:[['wrong']]},valid[2]]),false);
  assert.equal(validDatabaseStructure([]),false);
 });
+
+import {nextSubscriptionRenewal,upcomingSubscriptionCharges} from '../src/google.ts';
+test('subscription renewal preserves billing anchor and clamps short months',()=>{
+ const s={id:'a',name:'Example',amount:10,frequency:'monthly',renewal:'2026-01-31',active:true};
+ assert.equal(nextSubscriptionRenewal(s,'2026-02-01'),'2026-02-28');
+ assert.equal(nextSubscriptionRenewal(s,'2026-03-01'),'2026-03-31');
+ assert.equal(nextSubscriptionRenewal(s,'2026-03-31'),'2026-03-31');
+ assert.equal(nextSubscriptionRenewal({...s,frequency:'annual',renewal:'2024-02-29'},'2027-01-01'),'2027-02-28');
+ assert.equal(upcomingSubscriptionCharges([s,{...s,id:'b',active:false}],'2026-02-01').length,1);
+});

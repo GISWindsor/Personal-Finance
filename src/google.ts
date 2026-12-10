@@ -513,3 +513,27 @@ export async function saveSubscription(id:string,s:Subscription){
  const check=(await loadSubscriptions(id)).find(x=>x.id===s.id);
  if(!check||check.name!==s.name.trim()||check.amount!==Math.round(s.amount*100)/100||check.frequency!==s.frequency||check.renewal!==s.renewal||check.active!==s.active)throw new Error('Subscription verification failed');
 }
+
+export function subscriptionDate(anchor:string,months:number){
+ const [y,m,d]=anchor.split('-').map(Number),index=y*12+m-1+months,year=Math.floor(index/12),month=index%12;
+ const day=Math.min(d,new Date(Date.UTC(year,month+1,0)).getUTCDate());
+ return String(year).padStart(4,'0')+'-'+String(month+1).padStart(2,'0')+'-'+String(day).padStart(2,'0');
+}
+export function nextSubscriptionRenewal(s:Subscription,today:string){
+ if(!s.active||s.renewal>=today)return s.renewal;
+ const step={monthly:1,quarterly:3,annual:12}[s.frequency];
+ const [y,m]=today.split('-').map(Number),[ay,am]=s.renewal.split('-').map(Number);
+ let cycles=Math.max(0,Math.floor(((y-ay)*12+m-am)/step));
+ while(subscriptionDate(s.renewal,cycles*step)<today)cycles++;
+ return subscriptionDate(s.renewal,cycles*step);
+}
+export function upcomingSubscriptionCharges(rows:Subscription[],today:string,days=30){
+ const end=new Date(today+'T00:00:00Z');end.setUTCDate(end.getUTCDate()+days);
+ const until=end.toISOString().slice(0,10),out:{id:string;name:string;date:string;amount:number}[]=[];
+ for(const s of rows.filter(x=>x.active)){
+ const step={monthly:1,quarterly:3,annual:12}[s.frequency],first=nextSubscriptionRenewal(s,today);
+ const [y,m]=first.split('-').map(Number),[ay,am]=s.renewal.split('-').map(Number);
+ for(let offset=(y-ay)*12+m-am;;offset+=step){const date=subscriptionDate(s.renewal,offset);if(date>=until)break;out.push({id:s.id,name:s.name,date,amount:s.amount})}
+ }
+ return out.sort((a,b)=>a.date.localeCompare(b.date)||a.name.localeCompare(b.name));
+}
