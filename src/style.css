@@ -98,3 +98,17 @@ button:disabled{opacity:.48;cursor:not-allowed}
 .expense-meter progress{height:7px;accent-color:var(--metric)}
 .expense-remaining{color:var(--metric)}
 @media(max-width:1100px){.dashboard-pair{grid-template-columns:1fr}.dashboard-wealth .cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* Dashboard finishing touches */
+.dashboard-overview .metric-near{color:#facc15}
+.dashboard-pair .allocation-layout{grid-template-columns:minmax(120px,190px) minmax(0,1fr);gap:16px}
+.dashboard-pair .allocation-legend{max-width:390px}
+.dashboard-pair .allocation-legend>div{grid-template-columns:minmax(0,1fr) auto 48px}
+.expense-meter progress{height:10px}
+.expense-legend{display:flex;flex-wrap:wrap;gap:8px 20px;margin:4px 0 12px;font-size:12px;color:#a8b6ca}
+.expense-legend span{display:inline-flex;align-items:center;gap:6px}
+.expense-legend span::before{content:"";width:9px;height:9px;border-radius:2px;background:var(--metric)}
+.expense-legend .within{--metric:#5eead4}
+.expense-legend .near{--metric:#facc15}
+.expense-legend .over{--metric:#f87171}
+@media(max-width:650px){.dashboard-pair .allocation-layout{grid-template-columns:1fr}}
