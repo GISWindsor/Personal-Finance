@@ -1,0 +1,32 @@
+# Finance Manager roadmap
+
+Development changes stay on feature/application-foundation; production releases require owner approval. Group related code and tests into commits where tooling permits. Verify automated checks and perform a consolidated browser test before release.
+
+## Feedback triage
+- Critical: calculation errors, data loss, security — immediate.
+- Functional: broken or missing essential controls — current milestone.
+- Enhancement: record in backlog, schedule by milestone.
+- Cosmetic: batch into visual review.
+
+## v0.2 — Core financial management
+- [ ] Verify latest history range, income schedules, asset and liability history changes in browser and CI.
+- [ ] Historical account opening/closing dates; preserve archived history without inventing dates.
+- [ ] Net worth trend chart with missing-data coverage.
+- [ ] Account-specific database discovery and authorization isolation.
+- [ ] Improve release infrastructure; prevent unapproved production changes.
+- [ ] Consolidated visual consistency review, responsive layouts, regression tests, backup/restore compatibility.
+- [ ] Owner approval for production release.
+
+## Later proposed milestones
+- v0.3: subscriptions, rental properties, transactions; avoid duplicate budget actuals.
+- v0.4: forecasting, retirement, advanced payoff scenarios, goals.
+- v0.5: reporting, exports, integrations, tax planning.
+- v1.0: security review, performance, accessibility, documentation, end-to-end testing.
+
+## Backlog
+- Income schedule gaps/overlap warnings; early deposit offsets and individual payment overrides.
+- Shared chart legends and consistent semantic colors across modules.
+- Historical chart monthly granularity for short ranges (current grouping is annual).
+- Verify missing vs zero historical records and archived account handling.
+- Review unsaved edit protection and error recovery.
+- Shared GitHub Pages origin remains a security limitation; evaluate isolation before full public release.
