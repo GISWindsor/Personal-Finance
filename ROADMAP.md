@@ -30,3 +30,6 @@ Development changes stay on feature/application-foundation; production releases 
 - Verify missing vs zero historical records and archived account handling.
 - Review unsaved edit protection and error recovery.
 - Shared GitHub Pages origin remains a security limitation; evaluate isolation before full public release.
+
+## Owner priority clarification
+Complete v0.2 functional work and regression checks before a dedicated visual refinement pass across functioning tabs. Defer cosmetic crowding, spacing and minor layout changes to that pass unless they prevent use. Preserve production approval gate.
