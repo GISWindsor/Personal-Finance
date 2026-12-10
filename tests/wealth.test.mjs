@@ -9,3 +9,16 @@ test('missing debt history is not zero',()=>{assert.equal(wealthHistory(assets,v
 test('dated zero liability is valid',()=>{const h=wealthHistory(assets,values,debts,[{id:'b',debtId:'d',date:'2026-02-01',amount:0}],'2026-02-01');assert.equal(h[1].net,400);});
 
 test('today uses current debt without backdating it',()=>{const h=wealthHistory(assets,values,debts,[],'2026-02-01');assert.equal(h[0].net,null);assert.equal(h.at(-1).net,400);assert.equal(h.at(-1).liabilities,100);});
+
+test('archiving debt preserves earlier liability and removes it on archive date',()=>{
+ const h=wealthHistory(assets,values,[{...debts[0],active:false,balance:0}],[{id:'b',debtId:'d',date:'2026-01-01',amount:100}],'2026-04-01',[{kind:'debt',accountId:'d',date:'2026-02-01',active:false}]);
+ assert.equal(h[0].net,400);assert.equal(h[1].net,500);assert.equal(h.at(-1).net,600);
+});
+test('new account does not affect earlier snapshots',()=>{
+ const h=wealthHistory(assets,values,debts,[],'2026-04-01',[{kind:'debt',accountId:'d',date:'2026-03-01',active:true}]);
+ assert.equal(h[0].net,500);assert.equal(h[1].net,null);assert.equal(h.at(-1).net,500);
+});
+test('restoring debt preserves inactive interval',()=>{
+ const h=wealthHistory(assets,values,debts,[{id:'b',debtId:'d',date:'2026-01-01',amount:100}],'2026-04-01',[{kind:'debt',accountId:'d',date:'2026-02-01',active:false},{kind:'debt',accountId:'d',date:'2026-03-01',active:true}]);
+ assert.equal(h[0].liabilities,100);assert.equal(h[1].liabilities,0);assert.equal(h[2].liabilities,100);
+});
