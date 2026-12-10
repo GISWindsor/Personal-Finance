@@ -181,6 +181,12 @@ export async function saveDebt(id:string,d:Debt){
  if(!(info.sheets??[]).some((s:{properties:{title:string}})=>s.properties.title==='Debts')){await request(p+':batchUpdate','POST',{requests:[{addSheet:{properties:{title:'Debts'}}}]});await request(p+'/values/Debts!A1:F1?valueInputOption=RAW','PUT',{values:[debtHeader]});}
  await request(p+'/values/Debts!A1:F:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS','POST',{values:[[d.id,name,balance,d.apr,minimum,d.active]]});
  const v=(await loadDebts(id)).find(x=>x.id===d.id);if(!v||v.name!==name||v.balance!==balance/100||v.minimum!==minimum/100||v.apr!==d.apr||v.active!==d.active)throw new Error('Debt verification failed');
+ if(d.active)await saveDebtValue(id,{id:crypto.randomUUID(),debtId:d.id,date:localDebtDate(),amount:balance/100});
+}
+function localDebtDate(){const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')}
+export async function initializeDebtHistory(id:string){
+ const debts=(await loadDebts(id)).filter(d=>d.active),history=await loadDebtValues(id),date=localDebtDate();
+ for(const d of debts)if(!history.some(v=>v.debtId===d.id))await saveDebtValue(id,{id:crypto.randomUUID(),debtId:d.id,date,amount:d.balance});
 }
 
 async function deletionRows(id:string,title:string,match:(r:unknown[])=>boolean){
