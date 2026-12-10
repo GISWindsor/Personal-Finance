@@ -306,7 +306,7 @@ export async function loadFinancialHistory(id:string):Promise<HistoryYear[]>{
  return Array.from(years,([year,y])=>({year,months:y.months.size,income:y.incomeMonths.size?y.income/100:null,expenses:y.expenseMonths.size?y.expenses/100:null,incomeMonths:y.incomeMonths.size,expenseMonths:y.expenseMonths.size})).sort((a,b)=>a.year-b.year);
 }
 
-export type IncomeSchedule={id:string;categoryId:string;amount:number;frequency:'weekly'|'biweekly'|'monthly';start:string;end:string;adjustment?:'none'|'preceding'};
+export type IncomeSchedule={id:string;categoryId:string;amount:number;frequency:'weekly'|'biweekly'|'monthly'|'month-end';start:string;end:string;adjustment?:'none'|'preceding'};
 const DAY=86400000;
 function observedHoliday(y:number,m:number,d:number){const t=Date.UTC(y,m,d),w=new Date(t).getUTCDay();return t+(w===6?-DAY:w===0?DAY:0)}
 function nthWeekday(y:number,m:number,w:number,n:number){return Date.UTC(y,m,1+((w-new Date(Date.UTC(y,m,1)).getUTCDay()+7)%7)+(n-1)*7)}
@@ -317,7 +317,7 @@ export function incomePaymentDates(s:IncomeSchedule,period:string):string[]{
  if(!Number.isFinite(start)||!Number.isFinite(first))return [];
  const dates:number[]=[];
  if(s.frequency==='biweekly'||s.frequency==='weekly'){const step=(s.frequency==='weekly'?7:14)*DAY;for(let d=start+Math.max(0,Math.ceil((first-start)/step))*step;d<next&&d<=end;d+=step)dates.push(d)}
- else{const day=new Date(start).getUTCDate();for(const offset of [0,1]){const nominal=Date.UTC(y,m-1+offset,Math.min(day,new Date(Date.UTC(y,m+offset,0)).getUTCDate()));if(nominal<start||nominal>end)continue;const d=s.adjustment==='preceding'?precedingBusinessDay(nominal):nominal;if(d>=first&&d<next)dates.push(d)}}
+ else{const day=s.frequency==='month-end'?31:new Date(start).getUTCDate();for(const offset of [0,1]){const nominal=Date.UTC(y,m-1+offset,Math.min(day,new Date(Date.UTC(y,m+offset,0)).getUTCDate()));if(nominal<start||nominal>end)continue;const d=s.adjustment==='preceding'?precedingBusinessDay(nominal):nominal;if(d>=first&&d<next)dates.push(d)}}
  return dates.map(d=>new Date(d).toISOString().slice(0,10));
 }
 export function projectedIncome(s:IncomeSchedule,period:string):number{return Math.round(s.amount*100)*incomePaymentDates(s,period).length/100}
@@ -327,11 +327,11 @@ export async function loadIncomeSchedules(id:string):Promise<IncomeSchedule[]>{
  if(!(info.sheets??[]).some((s:{properties:{title:string}})=>s.properties.title==='IncomeSchedules'))return [];
  const result=await request(p+'/values/IncomeSchedules!A1:G?valueRenderOption=UNFORMATTED_VALUE');
  if(JSON.stringify(result.values?.[0]?.slice(0,6))!==JSON.stringify(incomeHeader.slice(0,6)))throw new Error('Invalid income schedule header');
- const latest=new Map<string,IncomeSchedule>();for(const r of (result.values??[]).slice(1)){if(typeof r[0]!=='string'||typeof r[1]!=='string'||!Number.isSafeInteger(r[2])||r[2]<0||!['weekly','biweekly','monthly'].includes(r[3])||typeof r[4]!=='string')throw new Error('Invalid income schedule');latest.set(r[0],{id:r[0],categoryId:r[1],amount:r[2]/100,frequency:r[3],start:r[4],end:r[5]??'',adjustment:r[6]==='preceding'?'preceding':'none'})}return [...latest.values()];
+ const latest=new Map<string,IncomeSchedule>();for(const r of (result.values??[]).slice(1)){if(typeof r[0]!=='string'||typeof r[1]!=='string'||!Number.isSafeInteger(r[2])||r[2]<0||!['weekly','biweekly','monthly','month-end'].includes(r[3])||typeof r[4]!=='string')throw new Error('Invalid income schedule');latest.set(r[0],{id:r[0],categoryId:r[1],amount:r[2]/100,frequency:r[3],start:r[4],end:r[5]??'',adjustment:r[6]==='preceding'?'preceding':'none'})}return [...latest.values()];
 }
 export async function saveIncomeSchedule(id:string,s:IncomeSchedule){
  const valid=(v:string)=>/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString().slice(0,10)===v;
- const cents=Math.round(s.amount*100);if(!valid(s.start)||(s.end&&(!valid(s.end)||s.end<s.start))||!Number.isSafeInteger(cents)||cents<0||!['monthly','biweekly','weekly'].includes(s.frequency))throw new Error('Invalid income schedule');
+ const cents=Math.round(s.amount*100);if(!valid(s.start)||(s.end&&(!valid(s.end)||s.end<s.start))||!Number.isSafeInteger(cents)||cents<0||!['monthly','biweekly','weekly','month-end'].includes(s.frequency))throw new Error('Invalid income schedule');
  if(!(await listCategories(id)).some(c=>c.id===s.categoryId&&c.kind==='income'))throw new Error('Select an income category');
  const old=await loadIncomeSchedules(id);if(old.some(x=>x.id!==s.id&&x.categoryId===s.categoryId&&(!x.end||x.end>=s.start)&&(!s.end||s.end>=x.start)))throw new Error('Overlapping schedules for this income category');
  const p='/'+encodeURIComponent(id),info=await request(p+'?fields=sheets.properties.title');
