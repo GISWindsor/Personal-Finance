@@ -1,0 +1,44 @@
+# Finance Manager roadmap
+
+Development changes stay on feature/application-foundation; production releases require owner approval. Group related code and tests into commits where tooling permits. Verify automated checks and perform a consolidated browser test before release.
+
+## Feedback triage
+- Critical: calculation errors, data loss, security — immediate.
+- Functional: broken or missing essential controls — current milestone.
+- Enhancement: record in backlog, schedule by milestone.
+- Cosmetic: batch into visual review.
+
+## v0.2 — Core financial management
+- [ ] Verify latest history range, income schedules, asset and liability history changes in browser and CI.
+- [ ] Historical account opening/closing dates; preserve archived history without inventing dates.
+- [ ] Net worth trend chart with missing-data coverage.
+- [ ] Account-specific database discovery and authorization isolation.
+- [ ] Improve release infrastructure; prevent unapproved production changes.
+- [ ] Consolidated visual consistency review, responsive layouts, regression tests, backup/restore compatibility.
+- [ ] Owner approval for production release.
+
+## Later proposed milestones
+- v0.3: subscriptions, rental properties, transactions; avoid duplicate budget actuals.
+- v0.4: forecasting, retirement, advanced payoff scenarios, goals.
+- v0.5: reporting, exports, integrations, tax planning.
+- v1.0: security review, performance, accessibility, documentation, end-to-end testing.
+
+## Backlog
+- Income schedule gaps/overlap warnings; early deposit offsets and individual payment overrides.
+- Shared chart legends and consistent semantic colors across modules.
+- Historical chart monthly granularity for short ranges (current grouping is annual).
+- Verify missing vs zero historical records and archived account handling.
+- Review unsaved edit protection and error recovery.
+- Shared GitHub Pages origin remains a security limitation; evaluate isolation before full public release.
+
+## Owner priority clarification
+Complete v0.2 functional work and regression checks before a dedicated visual refinement pass across functioning tabs. Defer cosmetic crowding, spacing and minor layout changes to that pass unless they prevent use. Preserve production approval gate.
+
+## Owner acceptance decisions — 2026-12-10
+- C05: defer isolated single-database discovery verification to Wick's next QA cycle; never delete or alter owner data to establish the fixture.
+- N06: defer phone/tablet acceptance to a future responsive-design milestone; prioritize desktop browser use.
+- R01: owner reports direct zero-income saving appears to work after corrective change; independent regression remains optional for next QA cycle.
+- Proceed to desktop visual refinement; outstanding coverage is not a test pass. Production release still requires explicit owner approval.
+
+## Independent QA visual review
+Every Wick acceptance or regression assignment should also request a desktop visual and usability review of the tested views: spacing, alignment, typography, hierarchy, chart readability, controls, consistency and unnecessary scrolling. Report cosmetic recommendations separately from functional PASS/FAIL/BLOCKED results, with screenshots where possible, priority and suggested improvements. Owner/developer review recommendations before implementation; do not change code or owner data during independent QA. Preserve the deferred phone/tablet scope unless explicitly reopened.

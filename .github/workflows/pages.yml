@@ -1,7 +1,7 @@
 name: Finance Pages
 on:
   push:
-    branches: [main, 'feature/application-foundation']
+    branches: [main, 'feature/application-foundation', 'release/public-v1']
   workflow_dispatch:
 permissions:
   contents: read
@@ -16,7 +16,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: main
+          ref: release/public-v1
           path: stable
           persist-credentials: false
       - uses: actions/checkout@v4
@@ -29,10 +29,21 @@ jobs:
           node-version: '22'
       - run: npm install --ignore-scripts --no-audit --no-fund && npm run build
         working-directory: preview
+      - run: npm test
+        working-directory: preview
+      - name: Record source revisions
+        run: |
+          echo "Production source: $(git -C stable rev-parse HEAD)" >> "$GITHUB_STEP_SUMMARY"
+          echo "Development source: $(git -C preview rev-parse HEAD)" >> "$GITHUB_STEP_SUMMARY"
+      - run: npm install --ignore-scripts --no-audit --no-fund && npm run build
+        working-directory: stable
+      - run: npm test
+        working-directory: stable
       - run: |
           mkdir -p site/preview/branches/feature--application-foundation
-          cp stable/index.html site/index.html
+          cp -r stable/dist/. site/
           touch site/.nojekyll
+          printf '{"revision":"%s","candidate":"%s"}\n' "$(git -C stable rev-parse HEAD)" '232cd798591847d8d50f6574653bba4a66e72ad7' > site/revision.json
           cp -r preview/dist/. site/preview/branches/feature--application-foundation/
           printf '%s\n' '<!doctype html><meta charset="utf-8"><title>Finance previews</title><h1>Development previews</h1><a href="./feature--application-foundation/">Application foundation</a>' > site/preview/branches/index.html
       - uses: actions/upload-pages-artifact@v3
