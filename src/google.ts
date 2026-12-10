@@ -281,7 +281,7 @@ export async function importPrivateDatabase(raw:unknown):Promise<string>{
  if(!raw||typeof raw!=='object')throw new Error('Invalid import package');
  const pkg=raw as {format:string;tables:Record<string,unknown[][]>};
  if(pkg.format!=='personal-finance-import-v1'||!pkg.tables)throw new Error('Unsupported import format');
- const allowed=['Metadata','Categories','MonthlyBudget','MinimumBudget','Debts','PaymentSchedule','SourceHistory','SourcePlans','SourceSubscriptions','SourceBudget','SourceDebtSnapshots','Setup','Promotions','MonthVisibility','IncomeSchedules','Assets','AssetValues','DebtValues','AccountLifecycle'];
+ const allowed=['Metadata','Categories','MonthlyBudget','MinimumBudget','Debts','PaymentSchedule','SourceHistory','SourcePlans','SourceSubscriptions','SourceBudget','SourceDebtSnapshots','Setup','Promotions','MonthVisibility','IncomeSchedules','Assets','AssetValues','DebtValues','AccountLifecycle','Subscriptions'];
  const entries=Object.entries(pkg.tables);
  if(!['Metadata','Categories','MonthlyBudget'].every(t=>Array.isArray(pkg.tables[t])))throw new Error('Required tables missing');
  for(const [title,rows] of entries){if(!allowed.includes(title)||!Array.isArray(rows)||!rows.length||rows.length>50000||rows.some(r=>!Array.isArray(r)||r.length>100||r.some(v=>v!==null&&typeof v!=='string'&&typeof v!=='boolean'&&!(typeof v==='number'&&Number.isFinite(v)))))throw new Error('Invalid table '+title);}
@@ -413,7 +413,7 @@ export async function exportPrivateDatabase(id:string){
  await validateBudget(id);
  const p='/'+encodeURIComponent(id),info=await request(p+'?fields=sheets.properties.title');
  const titles:string[]=(info.sheets??[]).map((s:{properties:{title:string}})=>s.properties.title);
- const allowed=new Set(['Metadata','Categories','MonthlyBudget','MinimumBudget','Debts','PaymentSchedule','SourceHistory','SourcePlans','SourceSubscriptions','SourceBudget','SourceDebtSnapshots','Setup','Promotions','MonthVisibility','IncomeSchedules','Assets','AssetValues','DebtValues','AccountLifecycle']);
+ const allowed=new Set(['Metadata','Categories','MonthlyBudget','MinimumBudget','Debts','PaymentSchedule','SourceHistory','SourcePlans','SourceSubscriptions','SourceBudget','SourceDebtSnapshots','Setup','Promotions','MonthVisibility','IncomeSchedules','Assets','AssetValues','DebtValues','AccountLifecycle','Subscriptions']);
  if(titles.some(t=>!allowed.has(t)))throw new Error('Backup cannot safely include unknown tables: '+titles.filter(t=>!allowed.has(t)).join(', '));
  const data=await request(p+'/values:batchGet?'+titles.map(t=>'ranges='+encodeURIComponent("'"+t+"'")).join('&')+'&valueRenderOption=UNFORMATTED_VALUE');
  const tables:Record<string,unknown[][]>={};
@@ -497,3 +497,19 @@ export function hasRecordedActual(rows:Pick<BudgetRow,'kind'|'recorded'>[],kind:
 export function recordedAmount(total:number,count:number):number|null{return count>0?total:null}
 export function recordedNet(income:number|null,expenses:number|null):number|null{return income===null||expenses===null?null:Math.round((income-expenses)*100)/100}
 export function recordedSum(values:(number|null)[]):number|null{return recordedAmount(values.reduce<number>((sum,v)=>sum+Math.round((v??0)*100),0)/100,values.filter(v=>v!==null).length)}
+
+export type Subscription={id:string;name:string;amount:number;frequency:'monthly'|'quarterly'|'annual';renewal:string;active:boolean};
+const subscriptionHeader=['id','name','amount_cents','frequency','renewal','active'];
+export function annualSubscriptionCost(s:Subscription){return Math.round(s.amount*100)*({monthly:12,quarterly:4,annual:1}[s.frequency])/100}
+export function validSubscription(s:Subscription){return !!s.id&&!!s.name.trim()&&Number.isSafeInteger(Math.round(s.amount*100))&&s.amount>=0&&['monthly','quarterly','annual'].includes(s.frequency)&&/^\d{4}-\d{2}-\d{2}$/.test(s.renewal)&&Number.isFinite(Date.parse(s.renewal))&&new Date(s.renewal).toISOString().slice(0,10)===s.renewal&&typeof s.active==='boolean'}
+export async function loadSubscriptions(id:string):Promise<Subscription[]>{
+ const rows=await optionalTable(id,'Subscriptions',subscriptionHeader),out=new Map<string,Subscription>();
+ for(const r of rows){const s={id:r[0],name:r[1],amount:Number(r[2])/100,frequency:r[3],renewal:r[4],active:r[5]} as Subscription;if(typeof r[0]!=='string'||typeof r[1]!=='string'||!Number.isSafeInteger(r[2])||!validSubscription(s))throw new Error('Invalid subscription record');out.set(s.id,s)}return [...out.values()];
+}
+export async function saveSubscription(id:string,s:Subscription){
+ if(!validSubscription(s))throw new Error('Enter a valid subscription name, amount, frequency and renewal date.');
+ await ensureAssetTable(id,'Subscriptions',subscriptionHeader);
+ await request('/'+encodeURIComponent(id)+'/values/Subscriptions!A1:F:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS','POST',{values:[[s.id,s.name.trim(),Math.round(s.amount*100),s.frequency,s.renewal,s.active]]});
+ const check=(await loadSubscriptions(id)).find(x=>x.id===s.id);
+ if(!check||check.name!==s.name.trim()||check.amount!==Math.round(s.amount*100)/100||check.frequency!==s.frequency||check.renewal!==s.renewal||check.active!==s.active)throw new Error('Subscription verification failed');
+}

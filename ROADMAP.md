@@ -42,3 +42,8 @@ Complete v0.2 functional work and regression checks before a dedicated visual re
 
 ## Independent QA visual review
 Every Wick acceptance or regression assignment should also request a desktop visual and usability review of the tested views: spacing, alignment, typography, hierarchy, chart readability, controls, consistency and unnecessary scrolling. Report cosmetic recommendations separately from functional PASS/FAIL/BLOCKED results, with screenshots where possible, priority and suggested improvements. Owner/developer review recommendations before implementation; do not change code or owner data during independent QA. Preserve the deferred phone/tablet scope unless explicitly reopened.
+
+## v0.3 implementation
+- Subscription register: separate optional table, active/inactive status, manual renewal dates, monthly/quarterly/annual equivalents.
+- Next: legacy source mapping, budget category linkage and explicit reconciliation; no automatic actuals.
+- Rental properties and transactions follow subscription acceptance.

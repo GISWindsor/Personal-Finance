@@ -1,2 +1,2 @@
-export const version='0.2.0-dev';
+export const version='0.3.0-dev';
 export const channel='Development';
