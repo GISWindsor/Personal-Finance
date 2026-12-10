@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {incomePaymentDates,categoryApplies} from '../src/google.ts';
+import {incomePaymentDates,categoryApplies,hasRecordedActual} from '../src/google.ts';
 const schedule={id:'test',categoryId:'test',amount:100,frequency:'month-end',start:'2026-12-01',end:'',adjustment:'none'};
 test('month end handles short months and leap years',()=>{assert.deepEqual(incomePaymentDates(schedule,'2027-02'),['2027-02-28']);assert.deepEqual(incomePaymentDates(schedule,'2028-02'),['2028-02-29']);});
 test('month end respects preceding business day',()=>{assert.deepEqual(incomePaymentDates({...schedule,adjustment:'preceding'},'2027-02'),['2027-02-26']);assert.deepEqual(incomePaymentDates({...schedule,adjustment:'preceding'},'2027-12'),['2027-12-30']);});
@@ -9,3 +9,5 @@ test('month end respects schedule boundaries',()=>{assert.deepEqual(incomePaymen
 const category={id:'test',name:'Test',kind:'income',active:true,start:'',end:'',defaultCents:0};
 test('March-only income sources do not invalidate June or July coverage',()=>{for(const frequency of ['monthly','biweekly']){const own={...schedule,frequency,start:'2027-03-01',end:'2027-03-15'};assert.equal(categoryApplies(category,'2027-03',[own]),true);for(const month of ['2027-06','2027-07','2027-08'])assert.equal(categoryApplies(category,month,[own]),false)}});
 test('inactive sources and zero-dollar scheduled payments are distinguished',()=>{assert.equal(categoryApplies({...category,active:false},'2027-03',[schedule]),false);assert.equal(categoryApplies(category,'2027-03',[{...schedule,amount:0}]),true);assert.equal(categoryApplies(category,'2027-03',[]),true)});
+
+test('missing actuals differ from explicitly recorded zero',()=>{const missing=[{kind:'income',recorded:false,actual:0},{kind:'expense',recorded:false,actual:0}];for(const kind of ['income','expense','cashflow']){assert.equal(hasRecordedActual(missing,kind),false);assert.equal(hasRecordedActual(missing.map(r=>({...r,recorded:true})),kind),true);assert.equal(hasRecordedActual([],kind),false)}assert.equal(hasRecordedActual([{...missing[0],recorded:true},missing[1]],'cashflow'),false)});
