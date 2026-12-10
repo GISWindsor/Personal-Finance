@@ -276,6 +276,7 @@ export async function saveScheduleEvent(id:string,e:ScheduleEvent){
 }
 export async function deleteScheduleEvent(id:string,key:string){const match=(r:unknown[])=>r[0]===key;await removeRows(id,await deletionRows(id,'PaymentSchedule',match));if((await loadSchedule(id)).some(e=>e.id===key))throw new Error('Schedule deletion verification failed');}
 
+export function importTimestamp(d=new Date()):string{const pad=(n:number)=>String(n).padStart(2,'0');return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())+' '+pad(d.getHours())+'.'+pad(d.getMinutes())+'.'+pad(d.getSeconds())+'.'+String(d.getMilliseconds()).padStart(3,'0')}
 export async function importPrivateDatabase(raw:unknown):Promise<string>{
  if(!raw||typeof raw!=='object')throw new Error('Invalid import package');
  const pkg=raw as {format:string;tables:Record<string,unknown[][]>};
@@ -284,7 +285,7 @@ export async function importPrivateDatabase(raw:unknown):Promise<string>{
  const entries=Object.entries(pkg.tables);
  if(!['Metadata','Categories','MonthlyBudget'].every(t=>Array.isArray(pkg.tables[t])))throw new Error('Required tables missing');
  for(const [title,rows] of entries){if(!allowed.includes(title)||!Array.isArray(rows)||!rows.length||rows.length>50000||rows.some(r=>!Array.isArray(r)||r.length>100||r.some(v=>v!==null&&typeof v!=='string'&&typeof v!=='boolean'&&!(typeof v==='number'&&Number.isFinite(v)))))throw new Error('Invalid table '+title);}
- const created=await request('','POST',{properties:{title:'Personal Finance - Imported Records'},sheets:entries.map(([title,rows])=>({properties:{title,gridProperties:{rowCount:Math.max(1000,rows.length+100),columnCount:Math.max(26,...rows.map(r=>r.length))}}}))});
+ const created=await request('','POST',{properties:{title:'Personal Finance - Imported - '+importTimestamp()},sheets:entries.map(([title,rows])=>({properties:{title,gridProperties:{rowCount:Math.max(1000,rows.length+100),columnCount:Math.max(26,...rows.map(r=>r.length))}}}))});
  const id=created.spreadsheetId,p='/'+encodeURIComponent(id);
  try{for(const [title,rows] of entries){for(let i=0;i<rows.length;i+=500){await request(p+'/values/'+title+'!A'+(i+1)+'?valueInputOption=RAW','PUT',{values:rows.slice(i,i+500).map(r=>r.map(v=>v??''))});}const check=await request(p+'/values/'+title+'!A1:A'+rows.length+'?valueRenderOption=UNFORMATTED_VALUE');if(JSON.stringify((check.values??[]).map((r:unknown[])=>r[0]??''))!==JSON.stringify(rows.map(r=>r[0]??'')))throw new Error('Row count verification failed for '+title);}
  await validateBudget(id);await listCategories(id);await loadDebts(id);return id;
