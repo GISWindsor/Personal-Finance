@@ -196,3 +196,21 @@ button:disabled{opacity:.48;cursor:not-allowed}
 .budget-edit-toolbar{margin:8px 0}
 .budget-view .budget-status{color:#94a3b8}
 .budget-categories th:last-child,.budget-categories td:last-child{text-align:right}
+
+/* Budget Scenarios desktop review */
+.scenario-view .scenario-summary{grid-template-columns:repeat(3,minmax(0,1fr))}
+.scenario-summary article{display:grid;gap:8px}
+.scenario-view .metric-positive{color:#5eead4}
+.scenario-view .metric-negative{color:#f87171}
+.scenario-retained,.scenario-note{color:#94a3b8}
+.scenario-note{font-size:13px;margin:12px 0 0}
+.scenario-comparison h3{margin-top:0}
+.scenario-line{margin:14px 0}
+.scenario-track{display:flex;height:14px;background:#374151;border-radius:5px;overflow:hidden;margin:8px 0}
+.scenario-track span{display:block;height:100%}
+.scenario-table th:nth-child(n+2):nth-child(-n+4),.scenario-table td:nth-child(n+2):nth-child(-n+4){text-align:right}
+.scenario-table th,.scenario-table td{padding:8px 10px}
+.scenario-table input[type=number]{width:145px;max-width:100%;text-align:right;font-variant-numeric:tabular-nums}
+.scenario-table tfoot{font-weight:600;border-top:1px solid #475569}
+.scenario-save:not(:disabled){background:#17665f;border-color:#25887d;color:white}
+@media(max-width:800px){.scenario-view .scenario-summary{grid-template-columns:1fr}}
