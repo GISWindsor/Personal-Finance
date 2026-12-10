@@ -437,3 +437,18 @@ async function recordLifecycle(id:string,kind:LifecycleEvent['kind'],accountId:s
  const date=localDebtDate();
  await request('/'+encodeURIComponent(id)+'/values/AccountLifecycle!A1:D:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS','POST',{values:[[kind,accountId,date,active]]});
 }
+
+export async function discoverDatabases():Promise<{id:string;name:string}[]>{
+ if(!demoOriginAllowed()||!token||Date.now()>=expires)throw new Error('Connect Google again.');
+ const auth=token,files:{id:string;name:string}[]=[];let page='';
+ do{
+ const params=new URLSearchParams({q:"trashed = false and mimeType = 'application/vnd.google-apps.spreadsheet'",fields:'nextPageToken,files(id,name)',pageSize:'100'});
+ if(page)params.set('pageToken',page);
+ const res=await fetch('https://www.googleapis.com/drive/v3/files?'+params,{headers:{Authorization:'Bearer '+auth},cache:'no-store'});
+ if(!res.ok)throw new Error('Database discovery failed ('+res.status+')');
+ const data=await res.json();if(token!==auth)throw new Error('Google connection changed');
+ for(const file of data.files??[])if(typeof file.id==='string'&&typeof file.name==='string'&&file.name.startsWith('Personal Finance'))files.push(file);
+ page=data.nextPageToken??'';
+ }while(page);
+ return files.sort((a,b)=>a.name.localeCompare(b.name)||a.id.localeCompare(b.id));
+}
