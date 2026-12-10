@@ -1,7 +1,7 @@
 name: Finance Pages
 on:
   push:
-    branches: [main, 'feature/application-foundation']
+    branches: [main, 'feature/application-foundation', 'release/public-v1']
   workflow_dispatch:
 permissions:
   contents: read
@@ -31,6 +31,10 @@ jobs:
         working-directory: preview
       - run: npm test
         working-directory: preview
+      - name: Record source revisions
+        run: |
+          echo "Production source: $(git -C stable rev-parse HEAD)" >> "$GITHUB_STEP_SUMMARY"
+          echo "Development source: $(git -C preview rev-parse HEAD)" >> "$GITHUB_STEP_SUMMARY"
       - run: npm install --ignore-scripts --no-audit --no-fund && npm run build
         working-directory: stable
       - run: |
