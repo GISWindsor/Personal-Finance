@@ -47,3 +47,12 @@ Every Wick acceptance or regression assignment should also request a desktop vis
 - Subscription register: separate optional table, active/inactive status, manual renewal dates, monthly/quarterly/annual equivalents.
 - Next: legacy source mapping, budget category linkage and explicit reconciliation; no automatic actuals.
 - Rental properties and transactions follow subscription acceptance.
+
+## v0.3 — Owner-approved sub-budget architecture (2026-12-10)
+- Optional allocations inside existing expense categories, initially one level deep. Parent planned and actual totals remain authoritative; allocations never add to aggregate budget totals.
+- Separate expense purpose, payment account, and budget category. Credit card repayment and underlying purchases must not be counted twice.
+- Show allocated amount, remaining allocation, and over-allocation warnings; expand/collapse parent details. Preserve existing flat categories and blank versus explicit zero actuals.
+- Subscription budget treatment: standalone category association, included in parent allocation, or tracking only. No automatic actuals or silent changes to planned amounts.
+- Preserve historical monthly allocations and archived records; optional schema additions must round-trip through backups and older databases must remain readable.
+- Sequence: sub-budget foundation, subscription linkage, subscription history/filtering and legacy source review, rental properties, transactions, reconciliation, independent acceptance.
+- Test parent totals unchanged, multiple allocations, over-allocation, archived categories, database switching, backup/restore, and no duplicate expense reporting.
