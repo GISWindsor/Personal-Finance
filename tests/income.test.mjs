@@ -48,3 +48,6 @@ test('subscription renewal preserves billing anchor and clamps short months',()=
 
 import {allocationSummary} from '../src/google.ts';
 test('sub-budget allocation totals are informational and distinguish missing actuals from zero',()=>{const a={id:'a',parentId:'p',period:'2026-12',name:'Phone',planned:100,actual:null,active:true};assert.deepEqual(allocationSummary([a],500,null),{planned:100,actual:null,remaining:400,actualRemaining:null,recorded:0,count:1});assert.equal(allocationSummary([{...a,actual:0}],500,425).actual,0);assert.equal(allocationSummary([{...a,planned:600}],500,425).remaining,-100);assert.equal(allocationSummary([{...a,active:false}],500,425).planned,0)});
+
+import {subscriptionMonthCharges} from '../src/google.ts';
+test('subscription budget projections exclude tracking and inactive subscriptions',()=>{const s={id:'s',name:'Example',amount:10,frequency:'monthly',renewal:'2026-01-31',active:true};assert.equal(subscriptionMonthCharges([s],[{subscriptionId:'s',mode:'included',categoryId:'card'}],'2026-02')[0].date,'2026-02-28');assert.equal(subscriptionMonthCharges([s],[{subscriptionId:'s',mode:'tracking',categoryId:''}],'2026-02').length,0);assert.equal(subscriptionMonthCharges([{...s,active:false}],[{subscriptionId:'s',mode:'included',categoryId:'card'}],'2026-02').length,0)});

@@ -281,7 +281,7 @@ export async function importPrivateDatabase(raw:unknown):Promise<string>{
  if(!raw||typeof raw!=='object')throw new Error('Invalid import package');
  const pkg=raw as {format:string;tables:Record<string,unknown[][]>};
  if(pkg.format!=='personal-finance-import-v1'||!pkg.tables)throw new Error('Unsupported import format');
- const allowed=['Metadata','Categories','MonthlyBudget','MinimumBudget','Debts','PaymentSchedule','SourceHistory','SourcePlans','SourceSubscriptions','SourceBudget','SourceDebtSnapshots','Setup','Promotions','MonthVisibility','IncomeSchedules','Assets','AssetValues','DebtValues','AccountLifecycle','Subscriptions','BudgetAllocations'];
+ const allowed=['Metadata','Categories','MonthlyBudget','MinimumBudget','Debts','PaymentSchedule','SourceHistory','SourcePlans','SourceSubscriptions','SourceBudget','SourceDebtSnapshots','Setup','Promotions','MonthVisibility','IncomeSchedules','Assets','AssetValues','DebtValues','AccountLifecycle','Subscriptions','BudgetAllocations','SubscriptionBudgetLinks'];
  const entries=Object.entries(pkg.tables);
  if(!['Metadata','Categories','MonthlyBudget'].every(t=>Array.isArray(pkg.tables[t])))throw new Error('Required tables missing');
  for(const [title,rows] of entries){if(!allowed.includes(title)||!Array.isArray(rows)||!rows.length||rows.length>50000||rows.some(r=>!Array.isArray(r)||r.length>100||r.some(v=>v!==null&&typeof v!=='string'&&typeof v!=='boolean'&&!(typeof v==='number'&&Number.isFinite(v)))))throw new Error('Invalid table '+title);}
@@ -413,7 +413,7 @@ export async function exportPrivateDatabase(id:string){
  await validateBudget(id);
  const p='/'+encodeURIComponent(id),info=await request(p+'?fields=sheets.properties.title');
  const titles:string[]=(info.sheets??[]).map((s:{properties:{title:string}})=>s.properties.title);
- const allowed=new Set(['Metadata','Categories','MonthlyBudget','MinimumBudget','Debts','PaymentSchedule','SourceHistory','SourcePlans','SourceSubscriptions','SourceBudget','SourceDebtSnapshots','Setup','Promotions','MonthVisibility','IncomeSchedules','Assets','AssetValues','DebtValues','AccountLifecycle','Subscriptions','BudgetAllocations']);
+ const allowed=new Set(['Metadata','Categories','MonthlyBudget','MinimumBudget','Debts','PaymentSchedule','SourceHistory','SourcePlans','SourceSubscriptions','SourceBudget','SourceDebtSnapshots','Setup','Promotions','MonthVisibility','IncomeSchedules','Assets','AssetValues','DebtValues','AccountLifecycle','Subscriptions','BudgetAllocations','SubscriptionBudgetLinks']);
  if(titles.some(t=>!allowed.has(t)))throw new Error('Backup cannot safely include unknown tables: '+titles.filter(t=>!allowed.has(t)).join(', '));
  const data=await request(p+'/values:batchGet?'+titles.map(t=>'ranges='+encodeURIComponent("'"+t+"'")).join('&')+'&valueRenderOption=UNFORMATTED_VALUE');
  const tables:Record<string,unknown[][]>={};
@@ -559,4 +559,24 @@ export async function saveBudgetAllocation(id:string,a:BudgetAllocation){
  await request('/'+encodeURIComponent(id)+'/values/BudgetAllocations!A1:G:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS','POST',{values:[[a.id,a.parentId,a.period,a.name.trim(),cents,actual,a.active]]});
  const check=(await loadBudgetAllocations(id)).find(r=>r.id===a.id);
  if(!check||check.name!==a.name.trim()||check.planned!==cents/100||check.actual!==(actual===''?null:actual/100)||check.active!==a.active)throw new Error('Allocation verification failed');
+}
+
+export type SubscriptionBudgetLink={subscriptionId:string;mode:'tracking'|'standalone'|'included';categoryId:string};
+const subscriptionLinkHeader=['subscription_id','mode','category_id'];
+export async function loadSubscriptionBudgetLinks(id:string):Promise<SubscriptionBudgetLink[]>{
+ const rows=await optionalTable(id,'SubscriptionBudgetLinks',subscriptionLinkHeader),out=new Map<string,SubscriptionBudgetLink>();
+ for(const r of rows){if(typeof r[0]!=='string'||!['tracking','standalone','included'].includes(String(r[1]))||(r[1]!=='tracking'&&typeof r[2]!=='string'))throw new Error('Invalid subscription budget link');out.set(r[0],{subscriptionId:r[0],mode:r[1] as SubscriptionBudgetLink['mode'],categoryId:String(r[2]??'')})}return [...out.values()];
+}
+export async function saveSubscriptionBudgetLink(id:string,link:SubscriptionBudgetLink){
+ if(!(await loadSubscriptions(id)).some(s=>s.id===link.subscriptionId))throw new Error('Subscription not found');
+ if(!['tracking','standalone','included'].includes(link.mode))throw new Error('Invalid budget treatment');
+ if(link.mode!=='tracking'&&!(await listCategories(id)).some(c=>c.id===link.categoryId&&c.kind==='expense'&&c.active))throw new Error('Select an active expense category');
+ const category=link.mode==='tracking'?'':link.categoryId;
+ await ensureAssetTable(id,'SubscriptionBudgetLinks',subscriptionLinkHeader);
+ await request('/'+encodeURIComponent(id)+'/values/SubscriptionBudgetLinks!A1:C:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS','POST',{values:[[link.subscriptionId,link.mode,category]]});
+ const check=(await loadSubscriptionBudgetLinks(id)).find(x=>x.subscriptionId===link.subscriptionId);if(!check||check.mode!==link.mode||check.categoryId!==category)throw new Error('Budget link verification failed');
+}
+export function subscriptionMonthCharges(rows:Subscription[],links:SubscriptionBudgetLink[],period:string){
+ const [y,m]=period.split('-').map(Number),days=new Date(Date.UTC(y,m,0)).getUTCDate();
+ return upcomingSubscriptionCharges(rows,period+'-01',days).flatMap(charge=>{const link=links.find(l=>l.subscriptionId===charge.id);return link&&link.mode!=='tracking'?[{...charge,categoryId:link.categoryId,mode:link.mode}]:[]});
 }
