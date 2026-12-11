@@ -45,3 +45,6 @@ test('subscription renewal preserves billing anchor and clamps short months',()=
  assert.equal(nextSubscriptionRenewal({...s,frequency:'annual',renewal:'2024-02-29'},'2027-01-01'),'2027-02-28');
  assert.equal(upcomingSubscriptionCharges([s,{...s,id:'b',active:false}],'2026-02-01').length,1);
 });
+
+import {allocationSummary} from '../src/google.ts';
+test('sub-budget allocation totals are informational and distinguish missing actuals from zero',()=>{const a={id:'a',parentId:'p',period:'2026-12',name:'Phone',planned:100,actual:null,active:true};assert.deepEqual(allocationSummary([a],500,null),{planned:100,actual:null,remaining:400,actualRemaining:null,recorded:0,count:1});assert.equal(allocationSummary([{...a,actual:0}],500,425).actual,0);assert.equal(allocationSummary([{...a,planned:600}],500,425).remaining,-100);assert.equal(allocationSummary([{...a,active:false}],500,425).planned,0)});

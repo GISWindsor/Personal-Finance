@@ -239,3 +239,5 @@ main>header .tag{max-width: min(42vw,360px);overflow:hidden;text-overflow:ellips
 .subscription-status{display:inline-block;border-radius:20px;padding:4px 10px;background:rgba(127,145,180,.12);font-size:.85rem}.subscription-status.is-active{color:#86d7af;background:rgba(44,160,100,.12)}
 @media(max-width:850px){.subscription-editor{grid-template-columns:repeat(2,minmax(0,1fr))}.subscription-actions{grid-column:1/-1}}
 @media(max-width:480px){.subscription-editor{grid-template-columns:1fr}}
+
+.allocation-panel{margin-top:16px}.allocation-toolbar{display:flex;gap:12px;align-items:end;flex-wrap:wrap;margin:12px 0}.allocation-toolbar label,.allocation-editor label{display:grid;gap:6px}.allocation-toolbar select,.allocation-editor input{min-height:36px;box-sizing:border-box}.allocation-editor{display:grid;grid-template-columns:2fr 1fr 1fr auto;gap:12px;align-items:end;border:1px solid #46536a;border-radius:8px;padding:12px;margin:12px 0}.allocation-panel details{margin:12px 0;padding:12px;border:1px solid #46536a;border-radius:8px}.allocation-panel summary{cursor:pointer;font-weight:600}@media(max-width:850px){.allocation-editor{grid-template-columns:1fr 1fr}}

@@ -281,7 +281,7 @@ export async function importPrivateDatabase(raw:unknown):Promise<string>{
  if(!raw||typeof raw!=='object')throw new Error('Invalid import package');
  const pkg=raw as {format:string;tables:Record<string,unknown[][]>};
  if(pkg.format!=='personal-finance-import-v1'||!pkg.tables)throw new Error('Unsupported import format');
- const allowed=['Metadata','Categories','MonthlyBudget','MinimumBudget','Debts','PaymentSchedule','SourceHistory','SourcePlans','SourceSubscriptions','SourceBudget','SourceDebtSnapshots','Setup','Promotions','MonthVisibility','IncomeSchedules','Assets','AssetValues','DebtValues','AccountLifecycle','Subscriptions'];
+ const allowed=['Metadata','Categories','MonthlyBudget','MinimumBudget','Debts','PaymentSchedule','SourceHistory','SourcePlans','SourceSubscriptions','SourceBudget','SourceDebtSnapshots','Setup','Promotions','MonthVisibility','IncomeSchedules','Assets','AssetValues','DebtValues','AccountLifecycle','Subscriptions','BudgetAllocations'];
  const entries=Object.entries(pkg.tables);
  if(!['Metadata','Categories','MonthlyBudget'].every(t=>Array.isArray(pkg.tables[t])))throw new Error('Required tables missing');
  for(const [title,rows] of entries){if(!allowed.includes(title)||!Array.isArray(rows)||!rows.length||rows.length>50000||rows.some(r=>!Array.isArray(r)||r.length>100||r.some(v=>v!==null&&typeof v!=='string'&&typeof v!=='boolean'&&!(typeof v==='number'&&Number.isFinite(v)))))throw new Error('Invalid table '+title);}
@@ -413,7 +413,7 @@ export async function exportPrivateDatabase(id:string){
  await validateBudget(id);
  const p='/'+encodeURIComponent(id),info=await request(p+'?fields=sheets.properties.title');
  const titles:string[]=(info.sheets??[]).map((s:{properties:{title:string}})=>s.properties.title);
- const allowed=new Set(['Metadata','Categories','MonthlyBudget','MinimumBudget','Debts','PaymentSchedule','SourceHistory','SourcePlans','SourceSubscriptions','SourceBudget','SourceDebtSnapshots','Setup','Promotions','MonthVisibility','IncomeSchedules','Assets','AssetValues','DebtValues','AccountLifecycle','Subscriptions']);
+ const allowed=new Set(['Metadata','Categories','MonthlyBudget','MinimumBudget','Debts','PaymentSchedule','SourceHistory','SourcePlans','SourceSubscriptions','SourceBudget','SourceDebtSnapshots','Setup','Promotions','MonthVisibility','IncomeSchedules','Assets','AssetValues','DebtValues','AccountLifecycle','Subscriptions','BudgetAllocations']);
  if(titles.some(t=>!allowed.has(t)))throw new Error('Backup cannot safely include unknown tables: '+titles.filter(t=>!allowed.has(t)).join(', '));
  const data=await request(p+'/values:batchGet?'+titles.map(t=>'ranges='+encodeURIComponent("'"+t+"'")).join('&')+'&valueRenderOption=UNFORMATTED_VALUE');
  const tables:Record<string,unknown[][]>={};
@@ -536,4 +536,27 @@ export function upcomingSubscriptionCharges(rows:Subscription[],today:string,day
  for(let offset=(y-ay)*12+m-am;;offset+=step){const date=subscriptionDate(s.renewal,offset);if(date>=until)break;out.push({id:s.id,name:s.name,date,amount:s.amount})}
  }
  return out.sort((a,b)=>a.date.localeCompare(b.date)||a.name.localeCompare(b.name));
+}
+
+export type BudgetAllocation={id:string;parentId:string;period:string;name:string;planned:number;actual:number|null;active:boolean};
+const allocationHeader=['id','parent_id','period','name','planned_cents','actual_cents','active'];
+export function allocationSummary(rows:BudgetAllocation[],parentPlanned:number,parentActual:number|null){
+ const active=rows.filter(r=>r.active),planned=active.reduce((n,r)=>n+Math.round(r.planned*100),0)/100,recorded=active.filter(r=>r.actual!==null),actual=recorded.reduce((n,r)=>n+Math.round(r.actual!*100),0)/100;
+ return {planned,actual:recorded.length?actual:null,remaining:Math.round((parentPlanned-planned)*100)/100,actualRemaining:parentActual===null||!recorded.length?null:Math.round((parentActual-actual)*100)/100,recorded:recorded.length,count:active.length};
+}
+export async function loadBudgetAllocations(id:string):Promise<BudgetAllocation[]>{
+ const rows=await optionalTable(id,'BudgetAllocations',allocationHeader),out=new Map<string,BudgetAllocation>();
+ for(const r of rows){if(typeof r[0]!=='string'||typeof r[1]!=='string'||typeof r[2]!=='string'||typeof r[3]!=='string'||!Number.isSafeInteger(r[4])||Number(r[4])<0||(!(r[5]===''||r[5]==null)&&(!Number.isSafeInteger(r[5])||Number(r[5])<0))||typeof r[6]!=='boolean')throw new Error('Invalid budget allocation');out.set(r[0],{id:r[0],parentId:r[1],period:r[2],name:r[3],planned:Number(r[4])/100,actual:r[5]===''||r[5]==null?null:Number(r[5])/100,active:r[6]})}
+ return [...out.values()];
+}
+export async function saveBudgetAllocation(id:string,a:BudgetAllocation){
+ const cents=Math.round(a.planned*100),actual=a.actual===null?'':Math.round(a.actual*100);
+ if(!a.id||!a.name.trim()||!/^\d{4}-(0[1-9]|1[0-2])$/.test(a.period)||!Number.isSafeInteger(cents)||cents<0||(actual!==''&&(!Number.isSafeInteger(actual)||actual<0)))throw new Error('Enter valid allocation amounts and name.');
+ if(!(await listCategories(id)).some(c=>c.id===a.parentId&&c.kind==='expense'))throw new Error('Expense parent not found');
+ const existing=(await loadBudgetAllocations(id)).find(r=>r.id===a.id);
+ if(existing&&(existing.parentId!==a.parentId||existing.period!==a.period))throw new Error('Allocation parent and month cannot change');
+ await ensureAssetTable(id,'BudgetAllocations',allocationHeader);
+ await request('/'+encodeURIComponent(id)+'/values/BudgetAllocations!A1:G:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS','POST',{values:[[a.id,a.parentId,a.period,a.name.trim(),cents,actual,a.active]]});
+ const check=(await loadBudgetAllocations(id)).find(r=>r.id===a.id);
+ if(!check||check.name!==a.name.trim()||check.planned!==cents/100||check.actual!==(actual===''?null:actual/100)||check.active!==a.active)throw new Error('Allocation verification failed');
 }
