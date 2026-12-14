@@ -1,7 +1,7 @@
 import {MonthToolbar} from './month-toolbar';
 import {useEffect,useRef,useState} from 'react';
 import {ownerTransferTotals,statementRowIds,parseRentalDelimited,type StatementKind} from './appfolio';
-import {listCategories,loadRentalContributionCategory,saveRentalContributionCategory,type Category,loadMonth,loadRentalStatementRows,loadRentalProperties,loadLedger,deleteRentalStatementRow,deleteRentalPropertyHistory,saveRentalProperty,deleteLegacyRentalEntry,type RentalProperty,type LedgerEntry,saveMonth,saveRentalStatementRows,type BudgetRow,type SavedStatementRow} from './google';
+import {listCategories,loadRentalBudgetCategories,saveRentalBudgetCategories,type RentalBudgetCategories,type Category,loadMonth,loadRentalStatementRows,loadRentalProperties,loadLedger,deleteRentalStatementRow,deleteRentalPropertyHistory,saveRentalProperty,deleteLegacyRentalEntry,type RentalProperty,type LedgerEntry,saveMonth,saveRentalStatementRows,type BudgetRow,type SavedStatementRow} from './google';
 
 const usd=new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'});
 const displayAmount=(cents:number)=>usd.format(cents/100);
@@ -24,15 +24,13 @@ export function RentalStatements({database,period}:{database:string;period:strin
  const [newProperty,setNewProperty]=useState('');
  const [manual,setManual]=useState<{date:string;kind:StatementKind;property:string;party:string;description:string;amount:string}|null>(null);
  const [budget,setBudget]=useState<BudgetRow[]|null>(null);
- const [incomeId,setIncomeId]=useState('');
- const [expenseId,setExpenseId]=useState('');
- const [expenseCategories,setExpenseCategories]=useState<Category[]>([]);
- const [defaultExpenseId,setDefaultExpenseId]=useState('');
- const [defaultDraft,setDefaultDraft]=useState('');
+ const [categories,setCategories]=useState<Category[]>([]);
+ const [defaults,setDefaults]=useState<RentalBudgetCategories>({incomeId:'',expenseId:''});
+ const [defaultDraft,setDefaultDraft]=useState(defaults);
  useEffect(()=>{
   if(!database)return;
   let live=true;
-  Promise.all([loadRentalStatementRows(database),loadRentalProperties(database),loadLedger(database),listCategories(database),loadRentalContributionCategory(database)]).then(([rows,properties,entries,categories,defaultId])=>{if(live){setSaved(rows);setOldProperties(properties);setOldEntries(entries);setExpenseCategories(categories.filter(category=>category.kind==='expense'&&category.active));setDefaultExpenseId(defaultId);setDefaultDraft(defaultId)}})
+  Promise.all([loadRentalStatementRows(database),loadRentalProperties(database),loadLedger(database),listCategories(database),loadRentalBudgetCategories(database)]).then(([rows,properties,entries,categories,defaultId])=>{if(live){setSaved(rows);setOldProperties(properties);setOldEntries(entries);setCategories(categories.filter(category=>category.active));setDefaults(defaultId);setDefaultDraft(defaultId)}})
    .catch(e=>{if(live)setError(String(e))}).finally(()=>{if(live)setBusy(false)});
   return()=>{live=false};
  },[database]);
@@ -54,8 +52,8 @@ export function RentalStatements({database,period}:{database:string;period:strin
  const additions=preview?.filter(row=>!known.has(row.id)).length??0;
  const updates=preview?.filter(row=>known.has(row.id)&&known.get(row.id)?.status!==row.status).length??0;
  const transfers=ownerTransferTotals(saved,month);
- const income=budget?.find(row=>row.id===incomeId);
- const expense=budget?.find(row=>row.id===expenseId);
+ const income=transfers.income>0?budget?.find(row=>row.id===defaults.incomeId&&row.kind==='income'&&row.active):undefined;
+ const expense=transfers.expense>0?budget?.find(row=>row.id===defaults.expenseId&&row.kind==='expense'&&row.active&&!row.includedIn):undefined;
 
  async function run(action:()=>Promise<void>){
   setBusy(true);setError('');setMessage('');
@@ -128,15 +126,12 @@ export function RentalStatements({database,period}:{database:string;period:strin
   setMessage(scope==='legacy'?'Old property record and legacy history deleted.':'Property and rental history deleted.');
  }
  async function openBudgetReview(){
-  const rows=await loadMonth(database,month);
-  setIncomeId('');
-  setExpenseId(transfers.expense>0&&rows.some(row=>row.id===defaultExpenseId&&row.kind==='expense'&&row.active&&!row.includedIn)?defaultExpenseId:'');
-  setBudget(rows);
+  setBudget(await loadMonth(database,month));
  }
- async function saveContributionDefault(){
-  await saveRentalContributionCategory(database,defaultDraft);
-  setDefaultExpenseId(defaultDraft);setBudget(null);
-  setMessage(defaultDraft?'Default contribution category saved.':'Default contribution category cleared.');
+ async function saveTransferDefaults(){
+  await saveRentalBudgetCategories(database,defaultDraft);
+  setDefaults(defaultDraft);setBudget(null);
+  setMessage('Owner transfer categories saved.');
  }
  async function applyBudget(){
   const latest=await loadMonth(database,month);
@@ -189,18 +184,10 @@ export function RentalStatements({database,period}:{database:string;period:strin
    <div className="subscription-metrics">{types.map((type,index)=><div key={type}><span>{labels[index]}</span><strong>{displayAmount(visible.filter(row=>row.kind===type).reduce((total,row)=>total+row.cents,0))}</strong></div>)}</div>
   {!preview&&<section className="rental-budget-strip">
    <div className="panel-heading"><div><h3>Owner transfers to Budget</h3><small>All properties · Disbursements {usd.format(transfers.income)} · Contributions {usd.format(transfers.expense)}</small></div><button disabled={busy||(!transfers.income&&!transfers.expense)} onClick={()=>void run(openBudgetReview)}>Review {month} actuals</button></div>
-   <details><summary>Contribution category settings</summary><div className="ledger-controls">
-    <label>Default contribution category <select value={defaultDraft} disabled={busy} onChange={e=>setDefaultDraft(e.target.value)}>
-     <option value="">Choose each month</option>
-     {defaultDraft&&!expenseCategories.some(category=>category.id===defaultDraft)&&<option value={defaultDraft}>Unavailable category</option>}
-     {expenseCategories.slice().sort((a,b)=>a.name.localeCompare(b.name)).map(category=><option key={category.id} value={category.id}>{category.name}</option>)}
-    </select></label>
-    <div className="budget-actions"><button disabled={busy||defaultDraft===defaultExpenseId} onClick={()=>void run(saveContributionDefault)}>Save default</button></div>
-   </div></details>
    {budget&&transfers.expense>0&&<p>Applying a contribution sets the selected category’s whole monthly actual to the statement amount. If that category also contains other expenses, enter the combined actual in Budget.</p>}
    {budget&&<div className="ledger-controls">
-    {transfers.income>0&&<label>Rental income category <select value={incomeId} disabled={busy} onChange={e=>setIncomeId(e.target.value)}><option value="">Skip income</option>{budget.filter(row=>row.kind==='income'&&row.active).map(row=><option key={row.id} value={row.id}>{row.name}</option>)}</select><small>Current {income?.recorded?usd.format(income.actual):'—'} → Statement {usd.format(transfers.income)}</small></label>}
-    {transfers.expense>0&&<label>Rental contribution category <select value={expenseId} disabled={busy} onChange={e=>setExpenseId(e.target.value)}><option value="">Skip expense</option>{budget.filter(row=>row.kind==='expense'&&row.active&&!row.includedIn).map(row=><option key={row.id} value={row.id}>{row.name}</option>)}</select><small>Current {expense?.recorded?usd.format(expense.actual):'—'} → Statement {usd.format(transfers.expense)}</small></label>}
+    {transfers.income>0&&<div><strong>{income?.name??'Disbursements'}</strong><br/><small>{income?(income.recorded?usd.format(income.actual):'—')+' → '+usd.format(transfers.income):'No available income category. See Budget settings below.'}</small></div>}
+    {transfers.expense>0&&<div><strong>{expense?.name??'Contributions'}</strong><br/><small>{expense?(expense.recorded?usd.format(expense.actual):'—')+' → '+usd.format(transfers.expense):'No available expense category. See Budget settings below.'}</small></div>}
     <div className="budget-actions"><button disabled={busy||(!income&&!expense)} onClick={()=>void run(applyBudget)}>Apply selected actuals</button><button disabled={busy} onClick={()=>setBudget(null)}>Cancel</button></div>
    </div>}
   </section>}
@@ -208,6 +195,19 @@ export function RentalStatements({database,period}:{database:string;period:strin
     <tbody>{visible.map(row=><tr key={row.id}><td>{row.date}</td><td>{row.kind}</td><td>{row.party}</td><td>{row.property}</td><td>{row.description}</td><td>{row.status&&row.status!=='--'?row.status:'—'}</td><td>{displayAmount(row.cents)}</td>{preview?<td>{!known.has(row.id)?'New':known.get(row.id)?.status!==row.status?'Status update':'Already saved'}</td>:<><td>{/^(manual|legacy):/.test(row.id)?'Manual':'Imported'}</td><td><button disabled={busy||!!manual} aria-label={'Delete rental entry dated '+row.date} onClick={()=>void run(()=>removeEntry(row))}>Delete</button></td></>}</tr>)}</tbody>
    </table></div>:!busy&&<p>No saved statement entries for this period.</p>}
   </article>
+  {!preview&&<article><details><summary>Budget settings</summary><div className="ledger-controls">
+   {(['incomeId','expenseId'] as const).map(key=>{
+    const kind=key==='incomeId'?'income':'expense';
+    const options=categories.filter(category=>category.kind===kind).sort((a,b)=>a.name.localeCompare(b.name));
+    return <label key={key}>{key==='incomeId'?'Owner disbursements':'Owner contributions'} <select
+     value={defaultDraft[key]} disabled={busy} onChange={e=>setDefaultDraft({...defaultDraft,[key]:e.target.value})}>
+     <option value="">No category</option>
+     {defaultDraft[key]&&!options.some(row=>row.id===defaultDraft[key])&&<option value={defaultDraft[key]}>Unavailable category</option>}
+     {options.map(row=><option key={row.id} value={row.id}>{row.name}</option>)}
+    </select></label>;
+   })}
+   <div className="budget-actions"><button disabled={busy||(defaultDraft.incomeId===defaults.incomeId&&defaultDraft.expenseId===defaults.expenseId)} onClick={()=>void run(saveTransferDefaults)}>Save categories</button></div>
+  </div></details></article>}
   {!preview&&<article><details><summary>Manage properties</summary>
    <form className="ledger-controls" onSubmit={e=>{e.preventDefault();void run(addProperty)}}>
     <label>New property name <input required maxLength={100} disabled={busy} value={newProperty} onChange={e=>setNewProperty(e.target.value)}/></label>

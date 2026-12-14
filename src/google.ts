@@ -433,7 +433,7 @@ async function optionalTable(id:string,title:string,header:string[],columns=head
  const p='/'+encodeURIComponent(id),info=await request(p+'?fields=sheets.properties.title');
  if(!(info.sheets??[]).some((s:{properties:{title:string}})=>s.properties.title===title))return [];
  const result=await request(p+'/values/'+title+'!A1:'+String.fromCharCode(64+columns)+'?valueRenderOption=UNFORMATTED_VALUE');
- if(JSON.stringify(result.values?.[0])!==JSON.stringify(header))throw new Error('Invalid '+title+' header');
+ if(JSON.stringify(result.values?.[0]?.slice(0,header.length))!==JSON.stringify(header))throw new Error('Invalid '+title+' header');
  return (result.values??[]).slice(1) as unknown[][];
 }
 async function ensureAssetTable(id:string,title:string,header:string[]){
@@ -884,15 +884,19 @@ export async function deleteLegacyRentalEntry(database:string,id:string){
  await removeRows(database,await deletionRows(database,'TransactionRegister',row=>row[0]===id&&typeof row[7]==='string'&&!!row[7],8));
 }
 
-const rentalBudgetSettingsHeader=['contribution_category_id'];
-export async function loadRentalContributionCategory(database:string){
- const rows=await optionalTable(database,'RentalBudgetSettings',rentalBudgetSettingsHeader);
- return String(rows[0]?.[0]??'');
+const rentalBudgetSettingsHeader=['contribution_category_id','disbursement_category_id'];
+export type RentalBudgetCategories={expenseId:string;incomeId:string};
+export async function loadRentalBudgetCategories(database:string):Promise<RentalBudgetCategories>{
+ const rows=await optionalTable(database,'RentalBudgetSettings',rentalBudgetSettingsHeader.slice(0,1),2);
+ return {expenseId:String(rows[0]?.[0]??''),incomeId:String(rows[0]?.[1]??'')};
 }
-export async function saveRentalContributionCategory(database:string,categoryId:string){
- if(categoryId&&!(await listCategories(database)).some(category=>category.id===categoryId&&category.kind==='expense'&&category.active))
-  throw new Error('Select an active expense category.');
+export async function saveRentalBudgetCategories(database:string,{expenseId,incomeId}:RentalBudgetCategories){
+ const categories=await listCategories(database);
+ if((expenseId&&!categories.some(row=>row.id===expenseId&&row.kind==='expense'&&row.active))||
+    (incomeId&&!categories.some(row=>row.id===incomeId&&row.kind==='income'&&row.active)))
+  throw new Error('Select active budget categories for owner transfers.');
  await ensureAssetTable(database,'RentalBudgetSettings',rentalBudgetSettingsHeader);
- await request('/'+encodeURIComponent(database)+'/values/RentalBudgetSettings!A2?valueInputOption=RAW','PUT',{values:[[categoryId]]});
- if(await loadRentalContributionCategory(database)!==categoryId)throw new Error('Could not verify the contribution category.');
+ await request('/'+encodeURIComponent(database)+'/values/RentalBudgetSettings!A1:B2?valueInputOption=RAW','PUT',{values:[rentalBudgetSettingsHeader,[expenseId,incomeId]]});
+ const saved=await loadRentalBudgetCategories(database);
+ if(saved.expenseId!==expenseId||saved.incomeId!==incomeId)throw new Error('Could not verify the owner transfer categories.');
 }
