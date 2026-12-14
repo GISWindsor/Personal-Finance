@@ -42,3 +42,32 @@ Complete v0.2 functional work and regression checks before a dedicated visual re
 
 ## Independent QA visual review
 Every Wick acceptance or regression assignment should also request a desktop visual and usability review of the tested views: spacing, alignment, typography, hierarchy, chart readability, controls, consistency and unnecessary scrolling. Report cosmetic recommendations separately from functional PASS/FAIL/BLOCKED results, with screenshots where possible, priority and suggested improvements. Owner/developer review recommendations before implementation; do not change code or owner data during independent QA. Preserve the deferred phone/tablet scope unless explicitly reopened.
+
+## v0.3 implementation
+- Subscription register: separate optional table, active/inactive status, manual renewal dates, monthly/quarterly/annual equivalents.
+- Next: legacy source mapping, budget category linkage and explicit reconciliation; no automatic actuals.
+- Rental properties and transactions follow subscription acceptance.
+
+## v0.3 — Owner-approved sub-budget architecture (2026-12-10)
+- Optional allocations inside existing expense categories, initially one level deep. Parent planned and actual totals remain authoritative; allocations never add to aggregate budget totals.
+- Separate expense purpose, payment account, and budget category. Credit card repayment and underlying purchases must not be counted twice.
+- Show allocated amount, remaining allocation, and over-allocation warnings; expand/collapse parent details. Preserve existing flat categories and blank versus explicit zero actuals.
+- Subscription budget treatment: standalone category association, included in parent allocation, or tracking only. No automatic actuals or silent changes to planned amounts.
+- Preserve historical monthly allocations and archived records; optional schema additions must round-trip through backups and older databases must remain readable.
+- Sequence: sub-budget foundation, subscription linkage, subscription history/filtering and legacy source review, rental properties, transactions, reconciliation, independent acceptance.
+- Test parent totals unchanged, multiple allocations, over-allocation, archived categories, database switching, backup/restore, and no duplicate expense reporting.
+
+## v0.3 integrated preview
+
+| Feature | Implementation |
+| --- | --- |
+| Subscription register, redesign, renewals and numeric entry | Implemented |
+| Subscription budget linkage and price/status history | Implemented |
+| Monthly and recurring sub-budget management | Implemented |
+| Included expense links and parent amount limits | Implemented |
+| Legacy subscription review and import | Implemented for recognized source columns and complete rows |
+| Subscription sorting, status filtering and search | Implemented |
+| Rental property register and monthly cash flow | Implemented |
+| Manual transaction register and clearance tracking | Implemented |
+| Cross-module reconciliation | Implemented as a comparison of cleared transactions and saved budget actuals |
+| Independent combined functionality, ease-of-use and visual acceptance | Pending |

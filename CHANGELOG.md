@@ -1,5 +1,12 @@
 # Finance Manager changelog
 
+## 0.3.0 — Desktop release
+- Added subscription tracking, renewal projections, price and status history, and Budget links.
+- Grouped linked expenses, recurring allocations, and projected charges under expandable Budget rows.
+- Added AppFolio PDF, CSV, and TSV rental statement imports, manual entries, property management, and reviewed owner transfers to Budget.
+- Added a manual transaction register and reconciliation against recorded Budget actuals.
+- Desktop QA on candidate 24bee9a passed six release checks. The narrower desktop layout check remains open.
+
 ## 0.2.2 — Database management stabilization
 - Discover authorized databases by fresh schema checks regardless of filename.
 - Timestamp new databases and refresh choices after import or manual opening.
