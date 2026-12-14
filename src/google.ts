@@ -1,3 +1,4 @@
+import type {RetirementPlan} from './retirement';
 import type {StatementRow} from './appfolio';
 type TokenResponse={access_token?:string;error?:string;expires_in?:number};
 type TokenClient={requestAccessToken:(options:{prompt:string})=>void};
@@ -338,7 +339,7 @@ export async function importPrivateDatabase(raw:unknown):Promise<string>{
  if(!raw||typeof raw!=='object')throw new Error('Invalid import package');
  const pkg=raw as {format:string;tables:Record<string,unknown[][]>};
  if(pkg.format!=='personal-finance-import-v1'||!pkg.tables)throw new Error('Unsupported import format');
- const allowed=['Metadata','Categories','MonthlyBudget','MinimumBudget','Debts','PaymentSchedule','SourceHistory','SourcePlans','SourceSubscriptions','SourceBudget','SourceDebtSnapshots','Setup','Promotions','MonthVisibility','IncomeSchedules','Assets','AssetValues','DebtValues','AccountLifecycle','Subscriptions','BudgetAllocations','AllocationSchedules','SubscriptionBudgetLinks','RentalProperties','TransactionRegister','RentalStatementRows','RentalBudgetSettings'];
+ const allowed=['Metadata','Categories','MonthlyBudget','MinimumBudget','Debts','PaymentSchedule','SourceHistory','SourcePlans','SourceSubscriptions','SourceBudget','SourceDebtSnapshots','Setup','Promotions','MonthVisibility','IncomeSchedules','Assets','AssetValues','DebtValues','AccountLifecycle','Subscriptions','BudgetAllocations','AllocationSchedules','SubscriptionBudgetLinks','RentalProperties','TransactionRegister','RentalStatementRows','RentalBudgetSettings','RetirementPlans'];
  const entries=Object.entries(pkg.tables);
  if(!['Metadata','Categories','MonthlyBudget'].every(t=>Array.isArray(pkg.tables[t])))throw new Error('Required tables missing');
  for(const [title,rows] of entries){if(!allowed.includes(title)||!Array.isArray(rows)||!rows.length||rows.length>50000||rows.some(r=>!Array.isArray(r)||r.length>100||r.some(v=>v!==null&&typeof v!=='string'&&typeof v!=='boolean'&&!(typeof v==='number'&&Number.isFinite(v)))))throw new Error('Invalid table '+title);}
@@ -470,7 +471,7 @@ export async function exportPrivateDatabase(id:string){
  await validateBudget(id);
  const p='/'+encodeURIComponent(id),info=await request(p+'?fields=sheets.properties.title');
  const titles:string[]=(info.sheets??[]).map((s:{properties:{title:string}})=>s.properties.title);
- const allowed=new Set(['Metadata','Categories','MonthlyBudget','MinimumBudget','Debts','PaymentSchedule','SourceHistory','SourcePlans','SourceSubscriptions','SourceBudget','SourceDebtSnapshots','Setup','Promotions','MonthVisibility','IncomeSchedules','Assets','AssetValues','DebtValues','AccountLifecycle','Subscriptions','BudgetAllocations','AllocationSchedules','SubscriptionBudgetLinks','RentalProperties','TransactionRegister','RentalStatementRows','RentalBudgetSettings']);
+ const allowed=new Set(['Metadata','Categories','MonthlyBudget','MinimumBudget','Debts','PaymentSchedule','SourceHistory','SourcePlans','SourceSubscriptions','SourceBudget','SourceDebtSnapshots','Setup','Promotions','MonthVisibility','IncomeSchedules','Assets','AssetValues','DebtValues','AccountLifecycle','Subscriptions','BudgetAllocations','AllocationSchedules','SubscriptionBudgetLinks','RentalProperties','TransactionRegister','RentalStatementRows','RentalBudgetSettings','RetirementPlans']);
  if(titles.some(t=>!allowed.has(t)))throw new Error('Backup cannot safely include unknown tables: '+titles.filter(t=>!allowed.has(t)).join(', '));
  const data=await request(p+'/values:batchGet?'+titles.map(t=>'ranges='+encodeURIComponent("'"+t+"'")).join('&')+'&valueRenderOption=UNFORMATTED_VALUE');
  const tables:Record<string,unknown[][]>={};
@@ -899,4 +900,26 @@ export async function saveRentalBudgetCategories(database:string,{expenseId,inco
  await request('/'+encodeURIComponent(database)+'/values/RentalBudgetSettings!A1:B2?valueInputOption=RAW','PUT',{values:[rentalBudgetSettingsHeader,[expenseId,incomeId]]});
  const saved=await loadRentalBudgetCategories(database);
  if(saved.expenseId!==expenseId||saved.incomeId!==incomeId)throw new Error('Could not verify the owner transfer categories.');
+}
+
+const retirementPlanHeader=['id','plan_json','active'];
+export async function loadRetirementPlans(database:string):Promise<RetirementPlan[]>{
+ const rows=await optionalTable(database,'RetirementPlans',retirementPlanHeader);
+ const plans=new Map<string,RetirementPlan>();
+ for(const [id,payload,active] of rows){
+  if(typeof id!=='string'||typeof payload!=='string'||typeof active!=='boolean')throw new Error('Invalid retirement plan record.');
+  if(!active){plans.delete(id);continue}
+  const plan=JSON.parse(payload) as RetirementPlan;
+  if(plan.id!==id||!Array.isArray(plan.items))throw new Error('Invalid retirement plan record.');
+  plans.set(id,plan);
+ }
+ return [...plans.values()];
+}
+export async function saveRetirementPlan(database:string,plan:RetirementPlan,active=true){
+ const payload=JSON.stringify(plan);
+ if(!plan.id||payload.length>49000)throw new Error('This retirement plan is too large to save.');
+ await ensureAssetTable(database,'RetirementPlans',retirementPlanHeader);
+ await request('/'+encodeURIComponent(database)+'/values/RetirementPlans!A1:C:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS','POST',{values:[[plan.id,payload,active]]});
+ const saved=(await loadRetirementPlans(database)).find(row=>row.id===plan.id);
+ if(active?JSON.stringify(saved)!==payload:!!saved)throw new Error('Could not verify the retirement plan change.');
 }
