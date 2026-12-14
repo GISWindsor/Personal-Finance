@@ -57,7 +57,9 @@ Every Wick acceptance or regression assignment should also request a desktop vis
 - Sequence: sub-budget foundation, subscription linkage, subscription history/filtering and legacy source review, rental properties, transactions, reconciliation, independent acceptance.
 - Test parent totals unchanged, multiple allocations, over-allocation, archived categories, database switching, backup/restore, and no duplicate expense reporting.
 
-## v0.3 integrated preview
+## v0.3 shipped for desktop
+
+Production v0.3.0 was deployed after owner approval. See [release notes](RELEASE-NOTES-v0.3.md) and the [final acceptance record](TESTING-v0.3.md).
 
 | Feature | Implementation |
 | --- | --- |
@@ -70,4 +72,5 @@ Every Wick acceptance or regression assignment should also request a desktop vis
 | Rental property register and monthly cash flow | Implemented |
 | Manual transaction register and clearance tracking | Implemented |
 | Cross-module reconciliation | Implemented as a comparison of cleared transactions and saved budget actuals |
-| Independent combined functionality, ease-of-use and visual acceptance | Pending |
+| Final desktop regression | 6 passed, 0 failed, 1 blocked |
+| Narrow desktop layout at approximately 1024 px | Open |
