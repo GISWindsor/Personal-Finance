@@ -318,3 +318,39 @@ main>header .tag{max-width: min(42vw,360px);overflow:hidden;text-overflow:ellips
  min-height: 2rem;
  padding: .25rem .6rem;
 }
+
+.rental-statements .ledger-controls { align-items: end; }
+.rental-statements .ledger-controls select,
+.rental-statements .ledger-controls input:not([type="file"]) {
+ min-height: 2.25rem;
+ max-width: 100%;
+ padding: .3rem .55rem;
+ margin: 0;
+ border: 1px solid #46536a;
+ border-radius: .4rem;
+ background: #20283a;
+ color: inherit;
+}
+.rental-statements .ledger-controls button,
+.rental-statements .rental-statement-table button {
+ min-height: 2rem;
+ padding: .25rem .55rem;
+}
+.rental-import-help {
+ margin: .35rem 0 .75rem;
+ font-size: .85rem;
+}
+.rental-budget-strip {
+ margin: .8rem 0;
+ padding: .75rem .9rem;
+ border: 1px solid #354157;
+ border-radius: .55rem;
+}
+.rental-budget-strip h3 { margin: 0 0 .25rem; }
+.rental-budget-strip details { margin-top: .5rem; font-size: .875rem; }
+.rental-statement-table :is(th,td):is(:nth-child(1),:nth-child(7)) {
+ white-space: nowrap;
+ font-variant-numeric: tabular-nums;
+}
+.rental-statement-table :is(th,td):nth-child(7) { text-align: right; }
+.rental-statement-table td:nth-child(5) { max-width: 42rem; overflow-wrap: anywhere; }

@@ -1,5 +1,5 @@
 import {MonthToolbar} from './month-toolbar';
-import {useEffect,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import {ownerTransferTotals,statementRowIds,parseRentalDelimited,type StatementKind} from './appfolio';
 import {listCategories,loadRentalContributionCategory,saveRentalContributionCategory,type Category,loadMonth,loadRentalStatementRows,loadRentalProperties,loadLedger,deleteRentalStatementRow,deleteRentalPropertyHistory,saveRentalProperty,deleteLegacyRentalEntry,type RentalProperty,type LedgerEntry,saveMonth,saveRentalStatementRows,type BudgetRow,type SavedStatementRow} from './google';
 
@@ -9,6 +9,7 @@ const types:StatementKind[]=['Cash In','Cash Out','Disbursement','Contribution']
 const labels=['Property receipts','Property expenses','Owner disbursements','Owner contributions'];
 
 export function RentalStatements({database,period}:{database:string;period:string}){
+ const importInput=useRef<HTMLInputElement>(null);
  const [saved,setSaved]=useState<SavedStatementRow[]>([]);
  const [preview,setPreview]=useState<SavedStatementRow[]|null>(null);
  const [month,setMonth]=useState(period);
@@ -157,12 +158,12 @@ export function RentalStatements({database,period}:{database:string;period:strin
   <MonthToolbar month={month} periods={recordedMonths} disabled={busy||!!preview} onChange={value=>{setMonth(value);setBudget(null)}}/>
   <article>
    <div className="panel-heading"><h2>Property statements</h2>
-    <div className="budget-actions"><label>Import <input type="file" accept=".pdf,.csv,.tsv" disabled={busy||!!manual} onChange={e=>{
+    <div className="budget-actions"><button disabled={busy||!!manual} onClick={()=>importInput.current?.click()}>Import statement</button><input ref={importInput} hidden aria-label="Import statement" type="file" accept=".pdf,.csv,.tsv" disabled={busy||!!manual} onChange={e=>{
      const file=e.target.files?.[0];e.target.value='';
      if(file)void run(()=>previewFile(file));
-    }}/></label><button disabled={busy||!!preview||!!manual} onClick={()=>setManual({date:month+'-01',kind:'Cash In',property:property||properties[0]||'',party:'',description:'',amount:''})}>Add entry</button></div>
+    }}/><button disabled={busy||!!preview||!!manual} onClick={()=>setManual({date:month+'-01',kind:'Cash In',property:property||properties[0]||'',party:'',description:'',amount:''})}>Add entry</button></div>
    </div>
-   <small>PDF (AppFolio), CSV or TSV. Table files require Date, Type, Property and Amount.</small>
+   <details className="rental-import-help"><summary>Supported file formats</summary><small>AppFolio PDF, CSV or TSV. Table files require Date, Type, Property and Amount.</small></details>
    {manual&&<form onSubmit={e=>{e.preventDefault();void run(saveManual)}}>
     <fieldset className="subscription-editor" disabled={busy}><legend>Manual rental entry</legend>
      <label>Date <input required type="date" value={manual.date} onChange={e=>setManual({...manual,date:e.target.value})}/></label>
@@ -186,28 +187,27 @@ export function RentalStatements({database,period}:{database:string;period:strin
     </div>}
    {preview&&<p>{additions} new · {updates} status updates · {preview.length-additions-updates} already saved</p>}
    <div className="subscription-metrics">{types.map((type,index)=><div key={type}><span>{labels[index]}</span><strong>{displayAmount(visible.filter(row=>row.kind===type).reduce((total,row)=>total+row.cents,0))}</strong></div>)}</div>
-   {visible.length>0?<div className="ledger-scroll"><table><thead><tr><th>Date</th><th>Type</th><th>Party</th><th>Property</th><th>Description</th><th>Status</th><th>Amount</th>{preview?<th>Import</th>:<><th>Source</th><th>Actions</th></>}</tr></thead>
-    <tbody>{visible.map(row=><tr key={row.id}><td>{row.date}</td><td>{row.kind}</td><td>{row.party}</td><td>{row.property}</td><td>{row.description}</td><td>{row.status||'—'}</td><td>{displayAmount(row.cents)}</td>{preview?<td>{!known.has(row.id)?'New':known.get(row.id)?.status!==row.status?'Status update':'Already saved'}</td>:<><td>{/^(manual|legacy):/.test(row.id)?'Manual':'Imported'}</td><td><button disabled={busy||!!manual} aria-label={'Delete rental entry dated '+row.date} onClick={()=>void run(()=>removeEntry(row))}>Delete</button></td></>}</tr>)}</tbody>
-   </table></div>:!busy&&<p>No saved statement entries for this period.</p>}
-  </article>
-  {!preview&&<article>
-   <div className="panel-heading"><h3>Owner transfers to Budget</h3><button disabled={busy||(!transfers.income&&!transfers.expense)} onClick={()=>void run(openBudgetReview)}>Review {month} actuals</button></div>
-   <p>All properties in {month} · Disbursements {usd.format(transfers.income)} · Contributions {usd.format(transfers.expense)}</p>
-   <div className="ledger-controls">
+  {!preview&&<section className="rental-budget-strip">
+   <div className="panel-heading"><div><h3>Owner transfers to Budget</h3><small>All properties · Disbursements {usd.format(transfers.income)} · Contributions {usd.format(transfers.expense)}</small></div><button disabled={busy||(!transfers.income&&!transfers.expense)} onClick={()=>void run(openBudgetReview)}>Review {month} actuals</button></div>
+   <details><summary>Contribution category settings</summary><div className="ledger-controls">
     <label>Default contribution category <select value={defaultDraft} disabled={busy} onChange={e=>setDefaultDraft(e.target.value)}>
      <option value="">Choose each month</option>
      {defaultDraft&&!expenseCategories.some(category=>category.id===defaultDraft)&&<option value={defaultDraft}>Unavailable category</option>}
      {expenseCategories.slice().sort((a,b)=>a.name.localeCompare(b.name)).map(category=><option key={category.id} value={category.id}>{category.name}</option>)}
     </select></label>
     <div className="budget-actions"><button disabled={busy||defaultDraft===defaultExpenseId} onClick={()=>void run(saveContributionDefault)}>Save default</button></div>
-   </div>
+   </div></details>
    {budget&&transfers.expense>0&&<p>Applying a contribution sets the selected category’s whole monthly actual to the statement amount. If that category also contains other expenses, enter the combined actual in Budget.</p>}
    {budget&&<div className="ledger-controls">
     {transfers.income>0&&<label>Rental income category <select value={incomeId} disabled={busy} onChange={e=>setIncomeId(e.target.value)}><option value="">Skip income</option>{budget.filter(row=>row.kind==='income'&&row.active).map(row=><option key={row.id} value={row.id}>{row.name}</option>)}</select><small>Current {income?.recorded?usd.format(income.actual):'—'} → Statement {usd.format(transfers.income)}</small></label>}
     {transfers.expense>0&&<label>Rental contribution category <select value={expenseId} disabled={busy} onChange={e=>setExpenseId(e.target.value)}><option value="">Skip expense</option>{budget.filter(row=>row.kind==='expense'&&row.active&&!row.includedIn).map(row=><option key={row.id} value={row.id}>{row.name}</option>)}</select><small>Current {expense?.recorded?usd.format(expense.actual):'—'} → Statement {usd.format(transfers.expense)}</small></label>}
     <div className="budget-actions"><button disabled={busy||(!income&&!expense)} onClick={()=>void run(applyBudget)}>Apply selected actuals</button><button disabled={busy} onClick={()=>setBudget(null)}>Cancel</button></div>
    </div>}
-  </article>}
+  </section>}
+   {visible.length>0?<div className="ledger-scroll"><table className="rental-statement-table"><thead><tr><th>Date</th><th>Type</th><th>Party</th><th>Property</th><th>Description</th><th>Status</th><th>Amount</th>{preview?<th>Import</th>:<><th>Source</th><th>Actions</th></>}</tr></thead>
+    <tbody>{visible.map(row=><tr key={row.id}><td>{row.date}</td><td>{row.kind}</td><td>{row.party}</td><td>{row.property}</td><td>{row.description}</td><td>{row.status&&row.status!=='--'?row.status:'—'}</td><td>{displayAmount(row.cents)}</td>{preview?<td>{!known.has(row.id)?'New':known.get(row.id)?.status!==row.status?'Status update':'Already saved'}</td>:<><td>{/^(manual|legacy):/.test(row.id)?'Manual':'Imported'}</td><td><button disabled={busy||!!manual} aria-label={'Delete rental entry dated '+row.date} onClick={()=>void run(()=>removeEntry(row))}>Delete</button></td></>}</tr>)}</tbody>
+   </table></div>:!busy&&<p>No saved statement entries for this period.</p>}
+  </article>
   {!preview&&<article><details><summary>Manage properties</summary>
    <form className="ledger-controls" onSubmit={e=>{e.preventDefault();void run(addProperty)}}>
     <label>New property name <input required maxLength={100} disabled={busy} value={newProperty} onChange={e=>setNewProperty(e.target.value)}/></label>
