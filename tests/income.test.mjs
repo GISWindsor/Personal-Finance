@@ -51,3 +51,19 @@ test('sub-budget allocation totals are informational and distinguish missing act
 
 import {subscriptionMonthCharges} from '../src/google.ts';
 test('subscription budget projections exclude tracking and inactive subscriptions',()=>{const s={id:'s',name:'Example',amount:10,frequency:'monthly',renewal:'2026-01-31',active:true};assert.equal(subscriptionMonthCharges([s],[{subscriptionId:'s',mode:'included',categoryId:'card'}],'2026-02')[0].date,'2026-02-28');assert.equal(subscriptionMonthCharges([s],[{subscriptionId:'s',mode:'tracking',categoryId:''}],'2026-02').length,0);assert.equal(subscriptionMonthCharges([{...s,active:false}],[{subscriptionId:'s',mode:'included',categoryId:'card'}],'2026-02').length,0)});
+
+test('monthly allocation projections respect schedule dates and saved month overrides', async () => {
+ const {allocationsForMonth,scheduledAllocationId}=await import('../src/google.ts');
+ const schedule={id:'phone',parentId:'card',name:'Phone',planned:65,start:'2026-12',end:'2027-03'};
+ const period='2027-01';
+ const [projection]=allocationsForMonth([], [schedule], period);
+ assert.equal(projection.id,scheduledAllocationId(schedule,period));
+ assert.equal(projection.actual,null);
+ assert.equal(projection.planned,65);
+ assert.deepEqual(allocationsForMonth([], [schedule], '2026-11'),[]);
+ assert.deepEqual(allocationsForMonth([], [schedule], '2027-03'),[]);
+ const override={...projection,actual:0};
+ assert.deepEqual(allocationsForMonth([override], [schedule], period),[override]);
+ const removed={...override,active:false};
+ assert.deepEqual(allocationsForMonth([removed], [schedule], period),[removed]);
+});

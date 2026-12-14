@@ -281,7 +281,7 @@ export async function importPrivateDatabase(raw:unknown):Promise<string>{
  if(!raw||typeof raw!=='object')throw new Error('Invalid import package');
  const pkg=raw as {format:string;tables:Record<string,unknown[][]>};
  if(pkg.format!=='personal-finance-import-v1'||!pkg.tables)throw new Error('Unsupported import format');
- const allowed=['Metadata','Categories','MonthlyBudget','MinimumBudget','Debts','PaymentSchedule','SourceHistory','SourcePlans','SourceSubscriptions','SourceBudget','SourceDebtSnapshots','Setup','Promotions','MonthVisibility','IncomeSchedules','Assets','AssetValues','DebtValues','AccountLifecycle','Subscriptions','BudgetAllocations','SubscriptionBudgetLinks'];
+ const allowed=['Metadata','Categories','MonthlyBudget','MinimumBudget','Debts','PaymentSchedule','SourceHistory','SourcePlans','SourceSubscriptions','SourceBudget','SourceDebtSnapshots','Setup','Promotions','MonthVisibility','IncomeSchedules','Assets','AssetValues','DebtValues','AccountLifecycle','Subscriptions','BudgetAllocations','AllocationSchedules','SubscriptionBudgetLinks'];
  const entries=Object.entries(pkg.tables);
  if(!['Metadata','Categories','MonthlyBudget'].every(t=>Array.isArray(pkg.tables[t])))throw new Error('Required tables missing');
  for(const [title,rows] of entries){if(!allowed.includes(title)||!Array.isArray(rows)||!rows.length||rows.length>50000||rows.some(r=>!Array.isArray(r)||r.length>100||r.some(v=>v!==null&&typeof v!=='string'&&typeof v!=='boolean'&&!(typeof v==='number'&&Number.isFinite(v)))))throw new Error('Invalid table '+title);}
@@ -413,7 +413,7 @@ export async function exportPrivateDatabase(id:string){
  await validateBudget(id);
  const p='/'+encodeURIComponent(id),info=await request(p+'?fields=sheets.properties.title');
  const titles:string[]=(info.sheets??[]).map((s:{properties:{title:string}})=>s.properties.title);
- const allowed=new Set(['Metadata','Categories','MonthlyBudget','MinimumBudget','Debts','PaymentSchedule','SourceHistory','SourcePlans','SourceSubscriptions','SourceBudget','SourceDebtSnapshots','Setup','Promotions','MonthVisibility','IncomeSchedules','Assets','AssetValues','DebtValues','AccountLifecycle','Subscriptions','BudgetAllocations','SubscriptionBudgetLinks']);
+ const allowed=new Set(['Metadata','Categories','MonthlyBudget','MinimumBudget','Debts','PaymentSchedule','SourceHistory','SourcePlans','SourceSubscriptions','SourceBudget','SourceDebtSnapshots','Setup','Promotions','MonthVisibility','IncomeSchedules','Assets','AssetValues','DebtValues','AccountLifecycle','Subscriptions','BudgetAllocations','AllocationSchedules','SubscriptionBudgetLinks']);
  if(titles.some(t=>!allowed.has(t)))throw new Error('Backup cannot safely include unknown tables: '+titles.filter(t=>!allowed.has(t)).join(', '));
  const data=await request(p+'/values:batchGet?'+titles.map(t=>'ranges='+encodeURIComponent("'"+t+"'")).join('&')+'&valueRenderOption=UNFORMATTED_VALUE');
  const tables:Record<string,unknown[][]>={};
@@ -579,4 +579,44 @@ export async function saveSubscriptionBudgetLink(id:string,link:SubscriptionBudg
 export function subscriptionMonthCharges(rows:Subscription[],links:SubscriptionBudgetLink[],period:string){
  const [y,m]=period.split('-').map(Number),days=new Date(Date.UTC(y,m,0)).getUTCDate();
  return upcomingSubscriptionCharges(rows,period+'-01',days).flatMap(charge=>{const link=links.find(l=>l.subscriptionId===charge.id);return link&&link.mode!=='tracking'?[{...charge,categoryId:link.categoryId,mode:link.mode}]:[]});
+}
+
+export type AllocationSchedule={id:string;parentId:string;start:string;end:string;name:string;planned:number};
+const allocationScheduleHeader=['id','parent_id','start_month','end_before_month','name','planned_cents'];
+const allocationMonth=/^\d{4}-(0[1-9]|1[0-2])$/;
+
+export function scheduledAllocationId(schedule:AllocationSchedule,period:string){
+ return 'schedule:'+schedule.id+':'+period;
+}
+
+export function allocationsForMonth(rows:BudgetAllocation[],schedules:AllocationSchedule[],period:string):BudgetAllocation[]{
+ const month=rows.filter(row=>row.period===period);
+ const savedIds=new Set(month.map(row=>row.id));
+ for(const schedule of schedules){
+  const id=scheduledAllocationId(schedule,period);
+  if(period<schedule.start||(schedule.end&&period>=schedule.end)||savedIds.has(id))continue;
+  month.push({id,parentId:schedule.parentId,period,name:schedule.name,planned:schedule.planned,actual:null,active:true});
+ }
+ return month;
+}
+
+export async function loadAllocationSchedules(id:string):Promise<AllocationSchedule[]>{
+ const rows=await optionalTable(id,'AllocationSchedules',allocationScheduleHeader);
+ const schedules=new Map<string,AllocationSchedule>();
+ for(const [key,parentId,start,end,name,cents] of rows){
+  if(typeof key!=='string'||typeof parentId!=='string'||typeof start!=='string'||!allocationMonth.test(start)||typeof end!=='string'||(end&&(!allocationMonth.test(end)||end<start))||typeof name!=='string'||!Number.isSafeInteger(cents)||Number(cents)<0)throw new Error('Invalid allocation schedule');
+  schedules.set(key,{id:key,parentId,start,end,name,planned:Number(cents)/100});
+ }
+ return [...schedules.values()];
+}
+
+export async function saveAllocationSchedule(id:string,schedule:AllocationSchedule){
+ const {id:key,parentId,start,end}=schedule;
+ const name=schedule.name.trim(),cents=Math.round(schedule.planned*100);
+ if(!key||!name||!allocationMonth.test(start)||(end&&(!allocationMonth.test(end)||end<start))||!Number.isSafeInteger(cents)||cents<0)throw new Error('Enter a valid monthly allocation.');
+ if(!(await listCategories(id)).some(category=>category.id===parentId&&category.kind==='expense'))throw new Error('Expense parent not found');
+ await ensureAssetTable(id,'AllocationSchedules',allocationScheduleHeader);
+ await request('/'+encodeURIComponent(id)+'/values/AllocationSchedules!A1:F:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS','POST',{values:[[key,parentId,start,end,name,cents]]});
+ const saved=(await loadAllocationSchedules(id)).find(row=>row.id===key);
+ if(!saved||saved.parentId!==parentId||saved.start!==start||saved.end!==end||saved.name!==name||saved.planned!==cents/100)throw new Error('Allocation schedule verification failed');
 }
