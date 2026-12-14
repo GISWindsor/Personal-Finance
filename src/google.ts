@@ -63,7 +63,7 @@ async function validateBudget(id:string){
  if(JSON.stringify(h?.values?.[0])!==JSON.stringify(['id','period','category_id','planned_cents','actual_cents','updated_at']))throw new Error('Invalid budget header');
 }
 export type Category={id:string;name:string;kind:'income'|'expense';active:boolean;start:string;end:string;defaultCents:number};
-export type BudgetRow=Category & {planned:number;actual:number;hidden?:boolean;recorded?:boolean};
+export type BudgetRow=Category & {planned:number;actual:number;hidden?:boolean;recorded?:boolean;includedIn?:string};
 export async function listCategories(id:string):Promise<Category[]>{
  const result=await request('/'+encodeURIComponent(id)+'/values/Categories!A1:G?valueRenderOption=UNFORMATTED_VALUE');
  if(JSON.stringify(result.values?.[0]?.slice(0,4))!==JSON.stringify(['id','name','kind','active']))throw new Error('Invalid categories header');
@@ -86,24 +86,73 @@ export function categoryApplies(c:Category,period:string,schedules:IncomeSchedul
 export function actualRecorded(value:unknown):boolean{return Number.isSafeInteger(value)&&Number(value)>=0}
 export function validActual(value:unknown):boolean{return value===''||value===null||value===undefined||actualRecorded(value)}
 export function budgetActualCell(row:Pick<BudgetRow,'actual'|'recorded'>):number|string{const cents=Math.round(row.actual*100);if(!Number.isSafeInteger(cents)||cents<0)throw new Error('Invalid amount');return row.recorded?cents:''}
+
+// A saved month owns its links. New months inherit the most recent saved choice.
+function monthlyExpenseLinks(records:Map<string,unknown[]>,period:string){
+ const latest=new Map<string,{period:string;parent:string}>();
+ for(const row of records.values()){
+  const month=String(row[1]),child=String(row[2]);
+  const prior=latest.get(child);
+  if(month<=period&&(!prior||month>=prior.period))latest.set(child,{period:month,parent:String(row[6]??'')});
+ }
+ return latest;
+}
+
+export function validateIncludedExpenses(rows:BudgetRow[],allocations:BudgetAllocation[]=[]){
+ const byId=new Map(rows.map(row=>[row.id,row]));
+ const groups=new Map<string,{planned:number;actual:number}>();
+ const cents=(value:number)=>Math.round(value*100);
+ for(const child of rows){
+  if(!child.includedIn)continue;
+  const parent=byId.get(child.includedIn);
+  if(child.kind!=='expense'||!parent||parent.kind!=='expense'||parent.id===child.id||parent.includedIn)
+   throw new Error('Choose a top-level expense for '+child.name+'.');
+  const group=groups.get(parent.id)??{planned:0,actual:0};
+  group.planned+=cents(child.planned);
+  if(child.recorded)group.actual+=cents(child.actual);
+  groups.set(parent.id,group);
+ }
+ for(const allocation of allocations){
+  const group=groups.get(allocation.parentId);
+  if(!group||!allocation.active)continue;
+  group.planned+=cents(allocation.planned);
+  if(allocation.actual!==null)group.actual+=cents(allocation.actual);
+ }
+ for(const [id,group] of groups){
+  const parent=byId.get(id)!;
+  if(group.planned>cents(parent.planned))
+   throw new Error('The combined planned amounts included in '+parent.name+' exceed its planned amount.');
+  if(group.actual>(parent.recorded?cents(parent.actual):0))
+   throw new Error('Enter an actual amount for '+parent.name+' that covers its combined recorded sub-items.');
+ }
+}
+
 export async function loadMonth(id:string,period:string):Promise<BudgetRow[]>{
  await validateBudget(id);
  const categories=await listCategories(id);
- const result=await request('/'+encodeURIComponent(id)+'/values/MonthlyBudget!A2:F?valueRenderOption=UNFORMATTED_VALUE');
+ const result=await request('/'+encodeURIComponent(id)+'/values/MonthlyBudget!A2:G?valueRenderOption=UNFORMATTED_VALUE');
  const hidden=await loadVisibility(id);const schedules=await loadIncomeSchedules(id);
  const records=new Map<string,unknown[]>();
- for(const r of result.values??[])if(r[1]===period)records.set(r[2],r);
+ const allRecords=new Map<string,unknown[]>();
+ for(const r of result.values??[]){allRecords.set(r[1]+'|'+r[2],r);if(r[1]===period)records.set(r[2],r);}
+ const links=monthlyExpenseLinks(allRecords,period);
+ const available=categories.filter(c=>categoryApplies(c,period,schedules)||records.has(c.id));
  for(const key of records.keys())if(!categories.some(c=>c.id===key))throw new Error('Budget references missing category');
- return categories.filter(c=>categoryApplies(c,period,schedules)||records.has(c.id)).map(c=>{const r=records.get(c.id);if(r&&(!Number.isSafeInteger(r[3])||!validActual(r[4])))throw new Error('Invalid stored amount');return {...c,recorded:!!r&&actualRecorded(r[4]),hidden:!!hidden.get(period+'|'+c.id),planned:c.kind==='income'?incomePlan(c,period,schedules):r?Number(r[3])/100:c.defaultCents/100,actual:r&&actualRecorded(r[4])?Number(r[4])/100:0}})
+ return available.map(c=>{const r=records.get(c.id);if(r&&(!Number.isSafeInteger(r[3])||!validActual(r[4])))throw new Error('Invalid stored amount');const parent=links.get(c.id)?.parent;return {...c,includedIn:parent&&available.some(x=>x.id===parent)?parent:undefined,recorded:!!r&&actualRecorded(r[4]),hidden:!!hidden.get(period+'|'+c.id),planned:c.kind==='income'?incomePlan(c,period,schedules):r?Number(r[3])/100:c.defaultCents/100,actual:r&&actualRecorded(r[4])?Number(r[4])/100:0}})
 }
 export async function saveMonth(id:string,period:string,rows:BudgetRow[]){
  await validateBudget(id);
  if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(period)||!rows.length)throw new Error('Invalid budget period or rows');
  const categories=await listCategories(id);
  if(new Set(rows.map(r=>r.id)).size!==rows.length||rows.some(r=>!categories.some(c=>c.id===r.id)))throw new Error('Invalid category selection');
- const values=rows.map(r=>{const p=Math.round(r.planned*100),a=Math.round(r.actual*100);if(!Number.isSafeInteger(p)||!Number.isSafeInteger(a)||p<0||a<0)throw new Error('Invalid amount');return [period+'-'+r.id,period,r.id,p,budgetActualCell(r),new Date().toISOString()]});
- const result=await request('/'+encodeURIComponent(id)+'/values/MonthlyBudget!A1:F:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS','POST',{values});if(result.updates?.updatedRows!==rows.length)throw new Error('Unexpected saved row count');
- const verified=await loadMonth(id,period);if(values.some(v=>!verified.some(r=>r.id===v[2]&&Math.round(r.planned*100)===v[3]&&budgetActualCell(r)===v[4])))throw new Error('Save verification failed');
+ const values=rows.map(r=>{const p=Math.round(r.planned*100),a=Math.round(r.actual*100);if(!Number.isSafeInteger(p)||!Number.isSafeInteger(a)||p<0||a<0)throw new Error('Invalid amount');return [period+'-'+r.id,period,r.id,p,budgetActualCell(r),new Date().toISOString(),r.includedIn??'']});
+ if(rows.some(r=>r.kind==='expense')){
+  const [saved,allocations,schedules]=await Promise.all([loadMonth(id,period),loadBudgetAllocations(id),loadAllocationSchedules(id)]);
+  const edited=new Map(rows.map(row=>[row.id,row]));
+  validateIncludedExpenses(saved.map(row=>edited.get(row.id)??row),allocationsForMonth(allocations,schedules,period));
+ }
+ const result=await request('/'+encodeURIComponent(id)+'/values/MonthlyBudget!A1:G:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS','POST',{values});if(result.updates?.updatedRows!==rows.length)throw new Error('Unexpected saved row count');
+ const verified=await loadMonth(id,period);if(values.some(v=>!verified.some(r=>r.id===v[2]&&Math.round(r.planned*100)===v[3]&&budgetActualCell(r)===v[4]&&(r.includedIn??'')===v[6])))throw new Error('Save verification failed');
 }
 export async function verifyDatabase(id:string){if(!token||!demoOriginAllowed()||Date.now()>=expires)throw new Error('Connect Google again.');const auth=token;invalidateReads('/'+encodeURIComponent(id));if(!await freshDatabaseStructure(id,auth))throw new Error('This spreadsheet is inaccessible or does not have the required Personal Finance database structure.');await listCategories(id);if(token!==auth)throw new Error('Google connection changed');}
 
@@ -131,12 +180,14 @@ export type AnnualMonth={period:string;plannedIncome:number;plannedExpenses:numb
 export async function loadYear(id:string,year:number):Promise<AnnualMonth[]>{
  if(!Number.isInteger(year)||year<1900||year>9999)throw new Error('Invalid year');
  await validateBudget(id);const categories=await listCategories(id);const schedules=await loadIncomeSchedules(id);
- const result=await request('/'+encodeURIComponent(id)+'/values/MonthlyBudget!A2:F?valueRenderOption=UNFORMATTED_VALUE');
+ const result=await request('/'+encodeURIComponent(id)+'/values/MonthlyBudget!A2:G?valueRenderOption=UNFORMATTED_VALUE');
+ const allRecords=new Map<string,unknown[]>((result.values??[]).map((r:unknown[])=>[r[1]+'|'+r[2],r]));
  const records=new Map<string,unknown[]>();
  for(const r of result.values??[])if(typeof r[1]==='string'&&r[1].startsWith(year+'-'))records.set(r[1]+'|'+r[2],r);
  for(const r of records.values())if(!categories.some(c=>c.id===r[2])||!Number.isSafeInteger(r[3])||!validActual(r[4]))throw new Error('Invalid annual budget record');
  return Array.from({length:12},(_,i)=>{const period=year+'-'+String(i+1).padStart(2,'0');let pi=0,pe=0,ai=0,ae=0,saved=0,expected=0,si=0,se=0;
- for(const c of categories){const r=records.get(period+'|'+c.id);if(!r&&!categoryApplies(c,period,schedules))continue;expected++;const p=c.kind==='income'?Math.round(incomePlan(c,period,schedules)*100):r?Number(r[3]):c.defaultCents;if(c.kind==='income')pi+=p;else pe+=p;if(r&&actualRecorded(r[4])){saved++;if(c.kind==='income'){ai+=Number(r[4]);si++}else{ae+=Number(r[4]);se++}}}
+ const links=monthlyExpenseLinks(allRecords,period);
+ for(const c of categories){const r=records.get(period+'|'+c.id);if(!r&&!categoryApplies(c,period,schedules))continue;const parent=links.get(c.id)?.parent;if(parent&&categories.some(p=>p.id===parent&&(records.has(period+'|'+p.id)||categoryApplies(p,period,schedules))))continue;expected++;const p=c.kind==='income'?Math.round(incomePlan(c,period,schedules)*100):r?Number(r[3]):c.defaultCents;if(c.kind==='income')pi+=p;else pe+=p;if(r&&actualRecorded(r[4])){saved++;if(c.kind==='income'){ai+=Number(r[4]);si++}else{ae+=Number(r[4]);se++}}}
  return {period,plannedIncome:pi/100,plannedExpenses:pe/100,actualIncome:recordedAmount(ai/100,si),actualExpenses:recordedAmount(ae/100,se),saved,expected};});
 }
 
@@ -217,10 +268,12 @@ export async function deleteDebt(id:string,key:string){
 }
 export async function categoryDependencies(id:string,key:string){
  const checks:[string,number][]=[['MonthlyBudget',2],['MinimumBudget',0],['MonthVisibility',1]];
- return Promise.all(checks.map(async ([title,col])=>({title,count:(await deletionRows(id,title,r=>r[col]===key)).length})));
+ return Promise.all(checks.map(async ([title,col])=>({title,count:(await deletionRows(id,title,r=>r[col]===key||(title==='MonthlyBudget'&&r[6]===key))).length})));
 }
 export async function deleteCategory(id:string,key:string,cascade=false){
  const checks:[string,number][]=[['MonthlyBudget',2],['MinimumBudget',0],['MonthVisibility',1]];
+ if((await deletionRows(id,'MonthlyBudget',r=>r[6]===key)).length)
+  throw new Error('This category has linked expenses. Archive it to preserve their history.');
  const dependencies=(await Promise.all(checks.map(([title,col])=>deletionRows(id,title,r=>r[col]===key)))).flat();
  if(dependencies.length&&!cascade)throw new Error('Category has saved dependencies. Confirm deletion of all associated records.');
  const category=await deletionRows(id,'Categories',r=>r[0]===key);
@@ -228,6 +281,9 @@ export async function deleteCategory(id:string,key:string,cascade=false){
  if((await listCategories(id)).some(c=>c.id===key)||(await categoryDependencies(id,key)).some(d=>d.count))throw new Error('Category deletion verification failed');
 }
 export async function deleteMonthRecord(id:string,period:string,key:string){
+ const rows=await loadMonth(id,period);
+ if(rows.some(row=>(row.id===key&&row.includedIn)||row.includedIn===key))
+  throw new Error('Edit the month to change amounts or remove the expense link before clearing this record.');
  const match=(r:unknown[])=>r[1]===period&&r[2]===key;
  await removeRows(id,await deletionRows(id,'MonthlyBudget',match));
  if((await deletionRows(id,'MonthlyBudget',match)).length)throw new Error('Month record deletion verification failed');
@@ -316,11 +372,11 @@ export async function repairHistory(id:string,raw:unknown){
 export type HistoryYear={firstPeriod:string;lastPeriod:string;year:number;months:number;income:number|null;expenses:number|null;incomeMonths:number;expenseMonths:number};
 export async function loadFinancialHistory(id:string,from='',to='',monthly=false):Promise<HistoryYear[]>{
  await validateBudget(id);const categories=new Map((await listCategories(id)).map(c=>[c.id,c.kind]));
- const result=await request('/'+encodeURIComponent(id)+'/values/MonthlyBudget!A2:F?valueRenderOption=UNFORMATTED_VALUE');
+ const result=await request('/'+encodeURIComponent(id)+'/values/MonthlyBudget!A2:G?valueRenderOption=UNFORMATTED_VALUE');
  const latest=new Map<string,unknown[]>();
  for(const r of result.values??[]){if(typeof r[1]!=='string'||!/^\d{4}-(0[1-9]|1[0-2])$/.test(r[1])||!categories.has(r[2])||!validActual(r[4]))throw new Error('Invalid historical budget record');latest.set(r[1]+'|'+r[2],r);}
  const years=new Map<number,{months:Set<string>;incomeMonths:Set<string>;expenseMonths:Set<string>;income:number;expenses:number}>();
- for(const r of latest.values()){if(!actualRecorded(r[4]))continue;const period=String(r[1]),year=Number(period.slice(0,4));if((from&&period<from)||(to&&period>to))continue;const key=monthly?Number(period.replace('-','')):year;let y=years.get(key);if(!y){y={months:new Set(),incomeMonths:new Set(),expenseMonths:new Set(),income:0,expenses:0};years.set(key,y)}y.months.add(period);if(categories.get(String(r[2]))==='income'){y.income+=Number(r[4]);y.incomeMonths.add(period)}else{y.expenses+=Number(r[4]);y.expenseMonths.add(period)}}
+ for(const r of latest.values()){if(!actualRecorded(r[4])||(r[6]&&categories.has(String(r[6]))&&latest.has(r[1]+'|'+r[6])))continue;const period=String(r[1]),year=Number(period.slice(0,4));if((from&&period<from)||(to&&period>to))continue;const key=monthly?Number(period.replace('-','')):year;let y=years.get(key);if(!y){y={months:new Set(),incomeMonths:new Set(),expenseMonths:new Set(),income:0,expenses:0};years.set(key,y)}y.months.add(period);if(categories.get(String(r[2]))==='income'){y.income+=Number(r[4]);y.incomeMonths.add(period)}else{y.expenses+=Number(r[4]);y.expenseMonths.add(period)}}
  return Array.from(years,([year,y])=>({year,firstPeriod:[...y.months].sort()[0],lastPeriod:[...y.months].sort().at(-1)!,months:y.months.size,income:y.incomeMonths.size?y.income/100:null,expenses:y.expenseMonths.size?y.expenses/100:null,incomeMonths:y.incomeMonths.size,expenseMonths:y.expenseMonths.size})).sort((a,b)=>a.year-b.year);
 }
 
@@ -489,8 +545,8 @@ export async function saveHistoricalLifecycle(id:string,event:LifecycleEvent){
  if(!check||check.active!==event.active)throw new Error('Historical status verification failed');
 }
 
-export function hasRecordedActual(rows:Pick<BudgetRow,'kind'|'recorded'>[],kind:'income'|'expense'|'cashflow'):boolean{
- const income=rows.some(r=>r.kind==='income'&&r.recorded===true),expense=rows.some(r=>r.kind==='expense'&&r.recorded===true);
+export function hasRecordedActual(rows:Pick<BudgetRow,'kind'|'recorded'|'includedIn'>[],kind:'income'|'expense'|'cashflow'):boolean{
+ const income=rows.some(r=>r.kind==='income'&&r.recorded===true),expense=rows.some(r=>r.kind==='expense'&&!r.includedIn&&r.recorded===true);
  return kind==='income'?income:kind==='expense'?expense:income&&expense;
 }
 
@@ -553,7 +609,13 @@ export async function saveBudgetAllocation(id:string,a:BudgetAllocation){
  const cents=Math.round(a.planned*100),actual=a.actual===null?'':Math.round(a.actual*100);
  if(!a.id||!a.name.trim()||!/^\d{4}-(0[1-9]|1[0-2])$/.test(a.period)||!Number.isSafeInteger(cents)||cents<0||(actual!==''&&(!Number.isSafeInteger(actual)||actual<0)))throw new Error('Enter valid allocation amounts and name.');
  if(!(await listCategories(id)).some(c=>c.id===a.parentId&&c.kind==='expense'))throw new Error('Expense parent not found');
- const existing=(await loadBudgetAllocations(id)).find(r=>r.id===a.id);
+ const allocations=await loadBudgetAllocations(id);
+ const existing=allocations.find(r=>r.id===a.id);
+ const rows=await loadMonth(id,a.period);
+ if(rows.some(row=>row.includedIn===a.parentId)){
+  const schedules=await loadAllocationSchedules(id);
+  validateIncludedExpenses(rows,allocationsForMonth([...allocations.filter(row=>row.id!==a.id),a],schedules,a.period));
+ }
  if(existing&&(existing.parentId!==a.parentId||existing.period!==a.period))throw new Error('Allocation parent and month cannot change');
  await ensureAssetTable(id,'BudgetAllocations',allocationHeader);
  await request('/'+encodeURIComponent(id)+'/values/BudgetAllocations!A1:G:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS','POST',{values:[[a.id,a.parentId,a.period,a.name.trim(),cents,actual,a.active]]});
@@ -615,6 +677,13 @@ export async function saveAllocationSchedule(id:string,schedule:AllocationSchedu
  const name=schedule.name.trim(),cents=Math.round(schedule.planned*100);
  if(!key||!name||!allocationMonth.test(start)||(end&&(!allocationMonth.test(end)||end<start))||!Number.isSafeInteger(cents)||cents<0)throw new Error('Enter a valid monthly allocation.');
  if(!(await listCategories(id)).some(category=>category.id===parentId&&category.kind==='expense'))throw new Error('Expense parent not found');
+ if(!end){
+  const rows=await loadMonth(id,start);
+  if(rows.some(row=>row.includedIn===parentId)){
+   const [allocations,schedules]=await Promise.all([loadBudgetAllocations(id),loadAllocationSchedules(id)]);
+   validateIncludedExpenses(rows,allocationsForMonth(allocations,[...schedules.filter(row=>row.id!==key),schedule],start));
+  }
+ }
  await ensureAssetTable(id,'AllocationSchedules',allocationScheduleHeader);
  await request('/'+encodeURIComponent(id)+'/values/AllocationSchedules!A1:F:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS','POST',{values:[[key,parentId,start,end,name,cents]]});
  const saved=(await loadAllocationSchedules(id)).find(row=>row.id===key);

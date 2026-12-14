@@ -241,3 +241,13 @@ main>header .tag{max-width: min(42vw,360px);overflow:hidden;text-overflow:ellips
 @media(max-width:480px){.subscription-editor{grid-template-columns:1fr}}
 
 .allocation-panel{margin-top:16px}.allocation-toolbar{display:flex;gap:12px;align-items:end;flex-wrap:wrap;margin:12px 0}.allocation-toolbar label,.allocation-editor label{display:grid;gap:6px}.allocation-toolbar select,.allocation-editor input{min-height:36px;box-sizing:border-box}.allocation-editor{display:grid;grid-template-columns:2fr 1fr 1fr auto;gap:12px;align-items:end;border:1px solid #46536a;border-radius:8px;padding:12px;margin:12px 0}.allocation-panel details{margin:12px 0;padding:12px;border:1px solid #46536a;border-radius:8px}.allocation-panel summary{cursor:pointer;font-weight:600}@media(max-width:850px){.allocation-editor{grid-template-columns:1fr 1fr}}
+
+.expense-parent {
+ display: block;
+ margin-top: .25rem;
+ font-size: .85em;
+}
+.expense-parent select {
+ display: block;
+ max-width: 100%;
+}

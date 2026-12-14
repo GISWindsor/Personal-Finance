@@ -67,3 +67,16 @@ test('monthly allocation projections respect schedule dates and saved month over
  const removed={...override,active:false};
  assert.deepEqual(allocationsForMonth([removed], [schedule], period),[removed]);
 });
+
+test('included expenses share parent limits without counting as recorded expense coverage', async () => {
+ const {validateIncludedExpenses}=await import('../src/google.ts');
+ const card={id:'card',name:'Cash Rewards',kind:'expense',planned:100,actual:70,recorded:true};
+ const electric={id:'electric',name:'Electric',kind:'expense',includedIn:'card',planned:60,actual:50,recorded:true};
+ const phone={...electric,id:'phone',name:'Phone',planned:40,actual:20};
+ assert.doesNotThrow(()=>validateIncludedExpenses([card,electric,phone]));
+ assert.throws(()=>validateIncludedExpenses([card,electric,{...phone,planned:40.01}]),/combined planned/);
+ assert.throws(()=>validateIncludedExpenses([card,electric,{...phone,actual:20.01}]),/combined recorded/);
+ assert.throws(()=>validateIncludedExpenses([{...card,recorded:false},electric]),/Enter an actual/);
+ assert.throws(()=>validateIncludedExpenses([card,electric,{...phone,includedIn:'electric'}]),/top-level/);
+ assert.equal(hasRecordedActual([{...card,recorded:false},electric],'expense'),false);
+});
