@@ -1,3 +1,4 @@
+import {MonthToolbar} from './month-toolbar';
 import {useEffect,useState} from 'react';
 import {ownerTransferTotals,statementRowIds,type StatementKind} from './appfolio';
 import {loadMonth,loadRentalStatementRows,saveMonth,saveRentalStatementRows,type BudgetRow,type SavedStatementRow} from './google';
@@ -30,6 +31,7 @@ export function RentalStatements({database,period}:{database:string;period:strin
  },[database]);
 
  if(!database)return <article><p>Connect a database in Settings.</p></article>;
+ const recordedMonths=[...new Set(saved.map(row=>row.date.slice(0,7)))].sort().reverse();
  const properties=[...new Set(saved.map(row=>row.property))].sort();
  const visible=(preview??saved.filter(row=>row.date.startsWith(range==='year'?month.slice(0,4)+'-':month+'-')&&(!property||row.property===property)))
   .slice().sort((a,b)=>b.date.localeCompare(a.date));
@@ -83,6 +85,7 @@ export function RentalStatements({database,period}:{database:string;period:strin
  }
 
  return <section className="finance-view ledger-view rental-statements">
+  <MonthToolbar month={month} periods={recordedMonths} disabled={busy||!!preview} onChange={value=>{setMonth(value);setBudget(null)}}/>
   <article>
    <div className="panel-heading"><h2>Property statements</h2>
     <label>AppFolio PDF <input type="file" accept="application/pdf,.pdf" disabled={busy} onChange={e=>{
@@ -97,7 +100,6 @@ export function RentalStatements({database,period}:{database:string;period:strin
      <button disabled={busy||!(additions||updates)} onClick={()=>void run(savePreview)}>Save statement</button>
      <button disabled={busy} onClick={()=>setPreview(null)}>Cancel</button>
     </div></div>:<div className="ledger-controls">
-     <label>Month <input type="month" value={month} disabled={busy} onChange={e=>{if(e.target.value){setMonth(e.target.value);setBudget(null)}}}/></label>
      <label>Period <select value={range} onChange={e=>setRange(e.target.value)}><option value="month">Selected month</option><option value="year">Selected year</option></select></label>
      <label>Property <select value={property} onChange={e=>setProperty(e.target.value)}><option value="">All properties</option>{properties.map(name=><option key={name}>{name}</option>)}</select></label>
     </div>}
