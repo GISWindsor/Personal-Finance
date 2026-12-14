@@ -428,10 +428,10 @@ export async function saveIncomeActual(id:string,period:string,key:string,amount
 export type Asset={id:string;name:string;kind:string;liquid:boolean;active:boolean};
 export type AssetValue={id:string;assetId:string;date:string;amount:number};
 const assetHeader=['id','name','kind','liquid','active'],valueHeader=['id','asset_id','date','amount_cents'];
-async function optionalTable(id:string,title:string,header:string[]){
+async function optionalTable(id:string,title:string,header:string[],columns=header.length){
  const p='/'+encodeURIComponent(id),info=await request(p+'?fields=sheets.properties.title');
  if(!(info.sheets??[]).some((s:{properties:{title:string}})=>s.properties.title===title))return [];
- const result=await request(p+'/values/'+title+'!A1:'+String.fromCharCode(64+header.length)+'?valueRenderOption=UNFORMATTED_VALUE');
+ const result=await request(p+'/values/'+title+'!A1:'+String.fromCharCode(64+columns)+'?valueRenderOption=UNFORMATTED_VALUE');
  if(JSON.stringify(result.values?.[0])!==JSON.stringify(header))throw new Error('Invalid '+title+' header');
  return (result.values??[]).slice(1) as unknown[][];
 }
@@ -558,14 +558,50 @@ export type Subscription={id:string;name:string;amount:number;frequency:'monthly
 const subscriptionHeader=['id','name','amount_cents','frequency','renewal','active'];
 export function annualSubscriptionCost(s:Subscription){return Math.round(s.amount*100)*({monthly:12,quarterly:4,annual:1}[s.frequency])/100}
 export function validSubscription(s:Subscription){return !!s.id&&!!s.name.trim()&&Number.isSafeInteger(Math.round(s.amount*100))&&s.amount>=0&&['monthly','quarterly','annual'].includes(s.frequency)&&/^\d{4}-\d{2}-\d{2}$/.test(s.renewal)&&Number.isFinite(Date.parse(s.renewal))&&new Date(s.renewal).toISOString().slice(0,10)===s.renewal&&typeof s.active==='boolean'}
+type SubscriptionRevision=Subscription & {savedAt:string|null};
+
+async function loadSubscriptionRevisions(id:string):Promise<SubscriptionRevision[]>{
+ const rows=await optionalTable(id,'Subscriptions',subscriptionHeader,7);
+ return rows.map(r=>{
+  const revision={id:r[0],name:r[1],amount:Number(r[2])/100,frequency:r[3],renewal:r[4],active:r[5],savedAt:typeof r[6]==='string'&&Number.isFinite(Date.parse(r[6]))?r[6]:null} as SubscriptionRevision;
+  if(typeof r[0]!=='string'||typeof r[1]!=='string'||!Number.isSafeInteger(r[2])||!validSubscription(revision))throw new Error('Invalid subscription record');
+  return revision;
+ });
+}
+
 export async function loadSubscriptions(id:string):Promise<Subscription[]>{
- const rows=await optionalTable(id,'Subscriptions',subscriptionHeader),out=new Map<string,Subscription>();
- for(const r of rows){const s={id:r[0],name:r[1],amount:Number(r[2])/100,frequency:r[3],renewal:r[4],active:r[5]} as Subscription;if(typeof r[0]!=='string'||typeof r[1]!=='string'||!Number.isSafeInteger(r[2])||!validSubscription(s))throw new Error('Invalid subscription record');out.set(s.id,s)}return [...out.values()];
+ const revisions=await loadSubscriptionRevisions(id);
+ return [...new Map(revisions.map(({savedAt,...subscription})=>[subscription.id,subscription])).values()];
+}
+
+export type SubscriptionChange={savedAt:string|null;description:string};
+
+export function subscriptionHistory(revisions:SubscriptionRevision[],id:string):SubscriptionChange[]{
+ const changes:SubscriptionChange[]=[];
+ let previous:SubscriptionRevision|undefined;
+ for(const revision of revisions){
+  if(revision.id!==id)continue;
+  if(previous){
+   if(previous.amount!==revision.amount||previous.frequency!==revision.frequency){
+    const charge=(s:Subscription)=>'$'+s.amount.toFixed(2)+' '+s.frequency;
+    changes.push({savedAt:revision.savedAt,description:'Charge changed from '+charge(previous)+' to '+charge(revision)});
+   }
+   if(previous.active!==revision.active){
+    changes.push({savedAt:revision.savedAt,description:revision.active?'Reactivated':'Marked inactive'});
+   }
+  }
+  previous=revision;
+ }
+ return changes.reverse();
+}
+
+export async function loadSubscriptionHistory(database:string,id:string){
+ return subscriptionHistory(await loadSubscriptionRevisions(database),id);
 }
 export async function saveSubscription(id:string,s:Subscription){
  if(!validSubscription(s))throw new Error('Enter a valid subscription name, amount, frequency and renewal date.');
  await ensureAssetTable(id,'Subscriptions',subscriptionHeader);
- await request('/'+encodeURIComponent(id)+'/values/Subscriptions!A1:F:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS','POST',{values:[[s.id,s.name.trim(),Math.round(s.amount*100),s.frequency,s.renewal,s.active]]});
+ await request('/'+encodeURIComponent(id)+'/values/Subscriptions!A1:G:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS','POST',{values:[[s.id,s.name.trim(),Math.round(s.amount*100),s.frequency,s.renewal,s.active,new Date().toISOString()]]});
  const check=(await loadSubscriptions(id)).find(x=>x.id===s.id);
  if(!check||check.name!==s.name.trim()||check.amount!==Math.round(s.amount*100)/100||check.frequency!==s.frequency||check.renewal!==s.renewal||check.active!==s.active)throw new Error('Subscription verification failed');
 }

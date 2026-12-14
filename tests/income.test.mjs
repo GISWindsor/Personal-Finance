@@ -80,3 +80,14 @@ test('included expenses share parent limits without counting as recorded expense
  assert.throws(()=>validateIncludedExpenses([card,electric,{...phone,includedIn:'electric'}]),/top-level/);
  assert.equal(hasRecordedActual([{...card,recorded:false},electric],'expense'),false);
 });
+
+test('subscription history uses saved revisions without inventing legacy dates', async () => {
+ const {subscriptionHistory}=await import('../src/google.ts');
+ const original={id:'phone',name:'Phone',amount:10,frequency:'monthly',renewal:'2026-12-01',active:true,savedAt:null};
+ const changed={...original,amount:12};
+ const inactive={...changed,active:false,savedAt:'2026-12-14T15:00:00Z'};
+ assert.deepEqual(subscriptionHistory([original,{...original,name:'Phone plan'},changed,inactive,{...inactive,id:'other'}],'phone'),[
+  {savedAt:inactive.savedAt,description:'Marked inactive'},
+  {savedAt:null,description:'Charge changed from $10.00 monthly to $12.00 monthly'}
+ ]);
+});
