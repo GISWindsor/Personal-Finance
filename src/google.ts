@@ -1,3 +1,4 @@
+import type {StatementRow} from './appfolio';
 type TokenResponse={access_token?:string;error?:string;expires_in?:number};
 type TokenClient={requestAccessToken:(options:{prompt:string})=>void};
 type GoogleIdentity={accounts:{oauth2:{initTokenClient:(options:{client_id:string;scope:string;callback:(response:TokenResponse)=>void;error_callback:()=>void})=>TokenClient;revoke:(token:string,callback:()=>void)=>void}}};
@@ -337,7 +338,7 @@ export async function importPrivateDatabase(raw:unknown):Promise<string>{
  if(!raw||typeof raw!=='object')throw new Error('Invalid import package');
  const pkg=raw as {format:string;tables:Record<string,unknown[][]>};
  if(pkg.format!=='personal-finance-import-v1'||!pkg.tables)throw new Error('Unsupported import format');
- const allowed=['Metadata','Categories','MonthlyBudget','MinimumBudget','Debts','PaymentSchedule','SourceHistory','SourcePlans','SourceSubscriptions','SourceBudget','SourceDebtSnapshots','Setup','Promotions','MonthVisibility','IncomeSchedules','Assets','AssetValues','DebtValues','AccountLifecycle','Subscriptions','BudgetAllocations','AllocationSchedules','SubscriptionBudgetLinks','RentalProperties','TransactionRegister'];
+ const allowed=['Metadata','Categories','MonthlyBudget','MinimumBudget','Debts','PaymentSchedule','SourceHistory','SourcePlans','SourceSubscriptions','SourceBudget','SourceDebtSnapshots','Setup','Promotions','MonthVisibility','IncomeSchedules','Assets','AssetValues','DebtValues','AccountLifecycle','Subscriptions','BudgetAllocations','AllocationSchedules','SubscriptionBudgetLinks','RentalProperties','TransactionRegister','RentalStatementRows'];
  const entries=Object.entries(pkg.tables);
  if(!['Metadata','Categories','MonthlyBudget'].every(t=>Array.isArray(pkg.tables[t])))throw new Error('Required tables missing');
  for(const [title,rows] of entries){if(!allowed.includes(title)||!Array.isArray(rows)||!rows.length||rows.length>50000||rows.some(r=>!Array.isArray(r)||r.length>100||r.some(v=>v!==null&&typeof v!=='string'&&typeof v!=='boolean'&&!(typeof v==='number'&&Number.isFinite(v)))))throw new Error('Invalid table '+title);}
@@ -469,7 +470,7 @@ export async function exportPrivateDatabase(id:string){
  await validateBudget(id);
  const p='/'+encodeURIComponent(id),info=await request(p+'?fields=sheets.properties.title');
  const titles:string[]=(info.sheets??[]).map((s:{properties:{title:string}})=>s.properties.title);
- const allowed=new Set(['Metadata','Categories','MonthlyBudget','MinimumBudget','Debts','PaymentSchedule','SourceHistory','SourcePlans','SourceSubscriptions','SourceBudget','SourceDebtSnapshots','Setup','Promotions','MonthVisibility','IncomeSchedules','Assets','AssetValues','DebtValues','AccountLifecycle','Subscriptions','BudgetAllocations','AllocationSchedules','SubscriptionBudgetLinks','RentalProperties','TransactionRegister']);
+ const allowed=new Set(['Metadata','Categories','MonthlyBudget','MinimumBudget','Debts','PaymentSchedule','SourceHistory','SourcePlans','SourceSubscriptions','SourceBudget','SourceDebtSnapshots','Setup','Promotions','MonthVisibility','IncomeSchedules','Assets','AssetValues','DebtValues','AccountLifecycle','Subscriptions','BudgetAllocations','AllocationSchedules','SubscriptionBudgetLinks','RentalProperties','TransactionRegister','RentalStatementRows']);
  if(titles.some(t=>!allowed.has(t)))throw new Error('Backup cannot safely include unknown tables: '+titles.filter(t=>!allowed.has(t)).join(', '));
  const data=await request(p+'/values:batchGet?'+titles.map(t=>'ranges='+encodeURIComponent("'"+t+"'")).join('&')+'&valueRenderOption=UNFORMATTED_VALUE');
  const tables:Record<string,unknown[][]>={};
@@ -844,4 +845,23 @@ export async function loadLegacySubscriptionCandidates(database:string){
  // FORMATTED_VALUE preserves displayed details in legacy sheets, including ISO dates.
  const result=await request(path+'/values/SourceSubscriptions?valueRenderOption=FORMATTED_VALUE');
  return {...parseLegacySubscriptions(result.values??[]),exists};
+}
+
+export type SavedStatementRow=StatementRow & {id:string};
+const rentalStatementHeader=['id','date','kind','party','property','description','status','amount_cents'];
+export async function loadRentalStatementRows(database:string):Promise<SavedStatementRow[]>{
+ const rows=await optionalTable(database,'RentalStatementRows',rentalStatementHeader);
+ const latest=new Map<string,SavedStatementRow>();
+ for(const [id,date,kind,party,property,description,status,cents] of rows){
+  if(typeof id!=='string'||typeof date!=='string'||typeof kind!=='string'||typeof property!=='string'||!Number.isSafeInteger(cents))throw new Error('Invalid rental statement row.');
+  latest.set(id,{id,date,kind:kind as StatementRow['kind'],party:String(party??''),property,description:String(description??''),status:String(status??''),cents:Number(cents)});
+ }
+ return [...latest.values()];
+}
+export async function saveRentalStatementRows(database:string,rows:SavedStatementRow[]){
+ const existing=new Map((await loadRentalStatementRows(database)).map(row=>[row.id,row]));
+ const updates=rows.filter(row=>existing.get(row.id)?.status!==row.status||!existing.has(row.id));
+ if(!updates.length)return;
+ await ensureAssetTable(database,'RentalStatementRows',rentalStatementHeader);
+ await request('/'+encodeURIComponent(database)+'/values/RentalStatementRows!A1:H:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS','POST',{values:updates.map(row=>[row.id,row.date,row.kind,row.party,row.property,row.description,row.status,row.cents])});
 }
