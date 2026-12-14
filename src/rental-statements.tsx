@@ -1,7 +1,7 @@
 import {MonthToolbar} from './month-toolbar';
 import {useEffect,useState} from 'react';
 import {ownerTransferTotals,statementRowIds,parseRentalDelimited,type StatementKind} from './appfolio';
-import {loadMonth,loadRentalStatementRows,loadRentalProperties,loadLedger,deleteRentalStatementRow,deleteRentalPropertyHistory,saveRentalProperty,deleteLegacyRentalEntry,type RentalProperty,type LedgerEntry,saveMonth,saveRentalStatementRows,type BudgetRow,type SavedStatementRow} from './google';
+import {listCategories,loadRentalContributionCategory,saveRentalContributionCategory,type Category,loadMonth,loadRentalStatementRows,loadRentalProperties,loadLedger,deleteRentalStatementRow,deleteRentalPropertyHistory,saveRentalProperty,deleteLegacyRentalEntry,type RentalProperty,type LedgerEntry,saveMonth,saveRentalStatementRows,type BudgetRow,type SavedStatementRow} from './google';
 
 const usd=new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'});
 const displayAmount=(cents:number)=>usd.format(cents/100);
@@ -25,10 +25,13 @@ export function RentalStatements({database,period}:{database:string;period:strin
  const [budget,setBudget]=useState<BudgetRow[]|null>(null);
  const [incomeId,setIncomeId]=useState('');
  const [expenseId,setExpenseId]=useState('');
+ const [expenseCategories,setExpenseCategories]=useState<Category[]>([]);
+ const [defaultExpenseId,setDefaultExpenseId]=useState('');
+ const [defaultDraft,setDefaultDraft]=useState('');
  useEffect(()=>{
   if(!database)return;
   let live=true;
-  Promise.all([loadRentalStatementRows(database),loadRentalProperties(database),loadLedger(database)]).then(([rows,properties,entries])=>{if(live){setSaved(rows);setOldProperties(properties);setOldEntries(entries)}})
+  Promise.all([loadRentalStatementRows(database),loadRentalProperties(database),loadLedger(database),listCategories(database),loadRentalContributionCategory(database)]).then(([rows,properties,entries,categories,defaultId])=>{if(live){setSaved(rows);setOldProperties(properties);setOldEntries(entries);setExpenseCategories(categories.filter(category=>category.kind==='expense'&&category.active));setDefaultExpenseId(defaultId);setDefaultDraft(defaultId)}})
    .catch(e=>{if(live)setError(String(e))}).finally(()=>{if(live)setBusy(false)});
   return()=>{live=false};
  },[database]);
@@ -124,7 +127,15 @@ export function RentalStatements({database,period}:{database:string;period:strin
   setMessage(scope==='legacy'?'Old property record and legacy history deleted.':'Property and rental history deleted.');
  }
  async function openBudgetReview(){
-  setIncomeId('');setExpenseId('');setBudget(await loadMonth(database,month));
+  const rows=await loadMonth(database,month);
+  setIncomeId('');
+  setExpenseId(transfers.expense>0&&rows.some(row=>row.id===defaultExpenseId&&row.kind==='expense'&&row.active&&!row.includedIn)?defaultExpenseId:'');
+  setBudget(rows);
+ }
+ async function saveContributionDefault(){
+  await saveRentalContributionCategory(database,defaultDraft);
+  setDefaultExpenseId(defaultDraft);setBudget(null);
+  setMessage(defaultDraft?'Default contribution category saved.':'Default contribution category cleared.');
  }
  async function applyBudget(){
   const latest=await loadMonth(database,month);
@@ -182,6 +193,15 @@ export function RentalStatements({database,period}:{database:string;period:strin
   {!preview&&<article>
    <div className="panel-heading"><h3>Owner transfers to Budget</h3><button disabled={busy||(!transfers.income&&!transfers.expense)} onClick={()=>void run(openBudgetReview)}>Review {month} actuals</button></div>
    <p>All properties in {month} · Disbursements {usd.format(transfers.income)} · Contributions {usd.format(transfers.expense)}</p>
+   <div className="ledger-controls">
+    <label>Default contribution category <select value={defaultDraft} disabled={busy} onChange={e=>setDefaultDraft(e.target.value)}>
+     <option value="">Choose each month</option>
+     {defaultDraft&&!expenseCategories.some(category=>category.id===defaultDraft)&&<option value={defaultDraft}>Unavailable category</option>}
+     {expenseCategories.slice().sort((a,b)=>a.name.localeCompare(b.name)).map(category=><option key={category.id} value={category.id}>{category.name}</option>)}
+    </select></label>
+    <div className="budget-actions"><button disabled={busy||defaultDraft===defaultExpenseId} onClick={()=>void run(saveContributionDefault)}>Save default</button></div>
+   </div>
+   {budget&&transfers.expense>0&&<p>Applying a contribution sets the selected category’s whole monthly actual to the statement amount. If that category also contains other expenses, enter the combined actual in Budget.</p>}
    {budget&&<div className="ledger-controls">
     {transfers.income>0&&<label>Rental income category <select value={incomeId} disabled={busy} onChange={e=>setIncomeId(e.target.value)}><option value="">Skip income</option>{budget.filter(row=>row.kind==='income'&&row.active).map(row=><option key={row.id} value={row.id}>{row.name}</option>)}</select><small>Current {income?.recorded?usd.format(income.actual):'—'} → Statement {usd.format(transfers.income)}</small></label>}
     {transfers.expense>0&&<label>Rental contribution category <select value={expenseId} disabled={busy} onChange={e=>setExpenseId(e.target.value)}><option value="">Skip expense</option>{budget.filter(row=>row.kind==='expense'&&row.active&&!row.includedIn).map(row=><option key={row.id} value={row.id}>{row.name}</option>)}</select><small>Current {expense?.recorded?usd.format(expense.actual):'—'} → Statement {usd.format(transfers.expense)}</small></label>}
