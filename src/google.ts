@@ -870,10 +870,14 @@ export async function deleteRentalStatementRow(database:string,id:string){
  await removeRows(database,await deletionRows(database,'RentalStatementRows',row=>row[0]===id));
 }
 
-export async function deleteLegacyRentalProperty(database:string,id:string){
- if((await loadLedger(database)).some(row=>row.propertyId===id))
-  throw new Error('This property still has transactions. Remove or reassign them before deleting it.');
- await removeRows(database,await deletionRows(database,'RentalProperties',row=>row[0]===id));
+export async function deleteRentalPropertyHistory(database:string,name:string,scope:'legacy'|'all'){
+ const property=(await loadRentalProperties(database)).find(row=>row.name===name);
+ const [catalog,ledger,statements]=await Promise.all([
+  property?deletionRows(database,'RentalProperties',row=>row[0]===property.id):[],
+  property?deletionRows(database,'TransactionRegister',row=>row[7]===property.id,8):[],
+  scope==='all'?deletionRows(database,'RentalStatementRows',row=>row[4]===name):[]
+ ]);
+ await removeRows(database,[...catalog,...ledger,...statements]);
 }
 
 export async function deleteLegacyRentalEntry(database:string,id:string){

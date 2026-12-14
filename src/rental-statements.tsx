@@ -1,7 +1,7 @@
 import {MonthToolbar} from './month-toolbar';
 import {useEffect,useState} from 'react';
 import {ownerTransferTotals,statementRowIds,parseRentalDelimited,type StatementKind} from './appfolio';
-import {loadMonth,loadRentalStatementRows,loadRentalProperties,loadLedger,deleteRentalStatementRow,deleteLegacyRentalProperty,deleteLegacyRentalEntry,type RentalProperty,type LedgerEntry,saveMonth,saveRentalStatementRows,type BudgetRow,type SavedStatementRow} from './google';
+import {loadMonth,loadRentalStatementRows,loadRentalProperties,loadLedger,deleteRentalStatementRow,deleteRentalPropertyHistory,saveRentalProperty,deleteLegacyRentalEntry,type RentalProperty,type LedgerEntry,saveMonth,saveRentalStatementRows,type BudgetRow,type SavedStatementRow} from './google';
 
 const usd=new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'});
 const displayAmount=(cents:number)=>usd.format(cents/100);
@@ -19,7 +19,8 @@ export function RentalStatements({database,period}:{database:string;period:strin
  const [message,setMessage]=useState('');
  const [oldProperties,setOldProperties]=useState<RentalProperty[]>([]);
  const [oldEntries,setOldEntries]=useState<LedgerEntry[]>([]);
- const [propertyToDelete,setPropertyToDelete]=useState('');
+ const [managedProperty,setManagedProperty]=useState('');
+ const [newProperty,setNewProperty]=useState('');
  const [manual,setManual]=useState<{date:string;kind:StatementKind;property:string;party:string;description:string;amount:string}|null>(null);
  const [budget,setBudget]=useState<BudgetRow[]|null>(null);
  const [incomeId,setIncomeId]=useState('');
@@ -40,6 +41,9 @@ export function RentalStatements({database,period}:{database:string;period:strin
  const all=[...saved,...historical];
  const recordedMonths=[...new Set(all.map(row=>row.date.slice(0,7)))].sort().reverse();
  const properties=[...new Set([...all.map(row=>row.property),...oldProperties.map(row=>row.name)])].sort();
+ const selectedProperty=oldProperties.find(row=>row.name===managedProperty);
+ const legacyCount=oldEntries.filter(row=>row.propertyId===selectedProperty?.id).length;
+ const statementCount=saved.filter(row=>row.property===managedProperty).length;
  const visible=(preview??all.filter(row=>row.date.startsWith(range==='year'?month.slice(0,4)+'-':month+'-')&&(!property||row.property===property)))
   .slice().sort((a,b)=>b.date.localeCompare(a.date));
  const known=new Map(saved.map(row=>[row.id,row]));
@@ -94,12 +98,30 @@ export function RentalStatements({database,period}:{database:string;period:strin
   }
   setBudget(null);setMessage('Rental entry deleted.');
  }
- async function removeProperty(){
-  const selected=oldProperties.find(row=>row.id===propertyToDelete);
-  if(!selected||!window.confirm('Permanently delete the old property record for '+selected.name+'?'))return;
-  await deleteLegacyRentalProperty(database,selected.id);
-  setOldProperties(await loadRentalProperties(database));setPropertyToDelete('');setProperty('');
-  setMessage('Old property record deleted.');
+ async function addProperty(){
+  const name=newProperty.trim();
+  if(!name)return;
+  if(properties.some(value=>value.toLowerCase()===name.toLowerCase()))throw new Error('A property already has that name.');
+  await saveRentalProperty(database,{id:crypto.randomUUID(),name,active:true});
+  setOldProperties(await loadRentalProperties(database));setManagedProperty(name);setNewProperty('');
+  setMessage('Property added.');
+ }
+ async function togglePropertyArchive(){
+  if(!managedProperty)return;
+  const active=selectedProperty?.active===false;
+  await saveRentalProperty(database,{id:selectedProperty?.id??crypto.randomUUID(),name:managedProperty,active});
+  setOldProperties(await loadRentalProperties(database));setMessage(active?'Property restored.':'Property archived. Its history remains available.');
+ }
+ async function removeProperty(scope:'legacy'|'all'){
+  if(!managedProperty)return;
+  const confirmation=scope==='legacy'
+   ?'Permanently delete the old property record and its legacy transactions for '+managedProperty+'? Imported and manually entered statement rows will stay.'
+   :'Permanently delete '+managedProperty+' and all its rental history, including statement entries and old transactions?';
+  if(!window.confirm(confirmation+' Previously saved Budget actuals will stay.'))return;
+  await deleteRentalPropertyHistory(database,managedProperty,scope);
+  const [properties,entries,statements]=await Promise.all([loadRentalProperties(database),loadLedger(database),loadRentalStatementRows(database)]);
+  setOldProperties(properties);setOldEntries(entries);setSaved(statements);setManagedProperty('');setProperty('');setBudget(null);
+  setMessage(scope==='legacy'?'Old property record and legacy history deleted.':'Property and rental history deleted.');
  }
  async function openBudgetReview(){
   setIncomeId('');setExpenseId('');setBudget(await loadMonth(database,month));
@@ -149,7 +171,7 @@ export function RentalStatements({database,period}:{database:string;period:strin
      <button disabled={busy} onClick={()=>setPreview(null)}>Cancel</button>
     </div></div>:<div className="ledger-controls">
      <label>Period <select value={range} onChange={e=>setRange(e.target.value)}><option value="month">Selected month</option><option value="year">Selected year</option></select></label>
-     <label>Property <select value={property} onChange={e=>setProperty(e.target.value)}><option value="">All properties</option>{properties.map(name=><option key={name}>{name}</option>)}</select></label>
+     <label>Property <select value={property} onChange={e=>setProperty(e.target.value)}><option value="">All properties</option>{properties.map(name=><option key={name} value={name}>{name}{oldProperties.some(row=>row.name===name&&!row.active)?' (archived)':''}</option>)}</select></label>
     </div>}
    {preview&&<p>{additions} new · {updates} status updates · {preview.length-additions-updates} already saved</p>}
    <div className="subscription-metrics">{types.map((type,index)=><div key={type}><span>{labels[index]}</span><strong>{displayAmount(visible.filter(row=>row.kind===type).reduce((total,row)=>total+row.cents,0))}</strong></div>)}</div>
@@ -166,9 +188,22 @@ export function RentalStatements({database,period}:{database:string;period:strin
     <div className="budget-actions"><button disabled={busy||(!income&&!expense)} onClick={()=>void run(applyBudget)}>Apply selected actuals</button><button disabled={busy} onClick={()=>setBudget(null)}>Cancel</button></div>
    </div>}
   </article>}
-  {!preview&&oldProperties.length>0&&<details><summary>Manage previous property names</summary><div className="ledger-controls">
-   <label>Previous property <select disabled={busy} value={propertyToDelete} onChange={e=>setPropertyToDelete(e.target.value)}><option value="">Select property</option>{oldProperties.map(row=><option key={row.id} value={row.id}>{row.name}{row.active?'':' (archived)'}</option>)}</select></label>
-   <button disabled={busy||!propertyToDelete} onClick={()=>void run(removeProperty)}>Delete old property record</button>
-  </div></details>}
+  {!preview&&<article><details><summary>Manage properties</summary>
+   <form className="ledger-controls" onSubmit={e=>{e.preventDefault();void run(addProperty)}}>
+    <label>New property name <input required maxLength={100} disabled={busy} value={newProperty} onChange={e=>setNewProperty(e.target.value)}/></label>
+    <div className="budget-actions"><button disabled={busy||!newProperty.trim()}>Add property</button></div>
+   </form>
+   {properties.length>0&&<div className="ledger-controls">
+    <label>Property <select disabled={busy} value={managedProperty} onChange={e=>setManagedProperty(e.target.value)}>
+     <option value="">Select property</option>{properties.map(name=><option key={name} value={name}>{name}{oldProperties.some(row=>row.name===name&&!row.active)?' (archived)':''}</option>)}
+    </select></label>
+    {managedProperty&&<div className="budget-actions">
+     <button disabled={busy} onClick={()=>void run(togglePropertyArchive)}>{selectedProperty?.active===false?'Restore':'Archive'}</button>
+     {selectedProperty&&<button disabled={busy} onClick={()=>void run(()=>removeProperty('legacy'))}>Delete old history only</button>}
+     <button disabled={busy} onClick={()=>void run(()=>removeProperty('all'))}>Delete property and history</button>
+    </div>}
+   </div>}
+   {managedProperty&&<p>{statementCount} statement entries · {legacyCount} old transactions</p>}
+  </details></article>}
  </section>;
 }
