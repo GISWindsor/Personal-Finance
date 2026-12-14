@@ -1,7 +1,7 @@
 name: Finance Pages
 on:
   push:
-    branches: [main, 'feature/application-foundation', 'release/public-v1']
+    branches: [main, 'feature/application-foundation']
   workflow_dispatch:
 permissions:
   contents: read
@@ -16,7 +16,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: release/public-v1
+          ref: main
           path: stable
           persist-credentials: false
       - uses: actions/checkout@v4
@@ -37,10 +37,13 @@ jobs:
           echo "Development source: $(git -C preview rev-parse HEAD)" >> "$GITHUB_STEP_SUMMARY"
       - run: npm install --ignore-scripts --no-audit --no-fund && npm run build
         working-directory: stable
+      - run: npm test
+        working-directory: stable
       - run: |
           mkdir -p site/preview/branches/feature--application-foundation
           cp -r stable/dist/. site/
           touch site/.nojekyll
+          printf '{"revision":"%s","candidate":"%s"}\n' "$(git -C stable rev-parse HEAD)" '24bee9a169b9f38ba5cb2fd83bbcb9c060495121' > site/revision.json
           cp -r preview/dist/. site/preview/branches/feature--application-foundation/
           printf '%s\n' '<!doctype html><meta charset="utf-8"><title>Finance previews</title><h1>Development previews</h1><a href="./feature--application-foundation/">Application foundation</a>' > site/preview/branches/index.html
       - uses: actions/upload-pages-artifact@v3
