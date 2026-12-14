@@ -186,8 +186,8 @@ export function RentalStatements({database,period}:{database:string;period:strin
    <div className="panel-heading"><div><h3>Owner transfers to Budget</h3><small>All properties · Disbursements {usd.format(transfers.income)} · Contributions {usd.format(transfers.expense)}</small></div><button disabled={busy||(!transfers.income&&!transfers.expense)} onClick={()=>void run(openBudgetReview)}>Review {month} actuals</button></div>
    {budget&&transfers.expense>0&&<p>Applying a contribution sets the selected category’s whole monthly actual to the statement amount. If that category also contains other expenses, enter the combined actual in Budget.</p>}
    {budget&&<div className="ledger-controls">
-    {transfers.income>0&&<div><strong>{income?.name??'Disbursements'}</strong><br/><small>{income?(income.recorded?usd.format(income.actual):'—')+' → '+usd.format(transfers.income):'No available income category. See Budget settings below.'}</small></div>}
-    {transfers.expense>0&&<div><strong>{expense?.name??'Contributions'}</strong><br/><small>{expense?(expense.recorded?usd.format(expense.actual):'—')+' → '+usd.format(transfers.expense):'No available expense category. See Budget settings below.'}</small></div>}
+    {transfers.income>0&&<div><strong>{income?.name??'Disbursements'}</strong><br/><small>{income?(income.recorded?usd.format(income.actual):'—')+' → '+usd.format(transfers.income):'No available income category. See Rental settings below.'}</small></div>}
+    {transfers.expense>0&&<div><strong>{expense?.name??'Contributions'}</strong><br/><small>{expense?(expense.recorded?usd.format(expense.actual):'—')+' → '+usd.format(transfers.expense):'No available expense category. See Rental settings below.'}</small></div>}
     <div className="budget-actions"><button disabled={busy||(!income&&!expense)} onClick={()=>void run(applyBudget)}>Apply selected actuals</button><button disabled={busy} onClick={()=>setBudget(null)}>Cancel</button></div>
    </div>}
   </section>}
@@ -195,7 +195,7 @@ export function RentalStatements({database,period}:{database:string;period:strin
     <tbody>{visible.map(row=><tr key={row.id}><td>{row.date}</td><td>{row.kind}</td><td>{row.party}</td><td>{row.property}</td><td>{row.description}</td><td>{row.status&&row.status!=='--'?row.status:'—'}</td><td>{displayAmount(row.cents)}</td>{preview?<td>{!known.has(row.id)?'New':known.get(row.id)?.status!==row.status?'Status update':'Already saved'}</td>:<><td>{/^(manual|legacy):/.test(row.id)?'Manual':'Imported'}</td><td><button disabled={busy||!!manual} aria-label={'Delete rental entry dated '+row.date} onClick={()=>void run(()=>removeEntry(row))}>Delete</button></td></>}</tr>)}</tbody>
    </table></div>:!busy&&<p>No saved statement entries for this period.</p>}
   </article>
-  {!preview&&<article><details><summary>Budget settings</summary><div className="ledger-controls">
+  {!preview&&<article><details><summary>Rental settings</summary><h3>Budget categories</h3><div className="ledger-controls">
    {(['incomeId','expenseId'] as const).map(key=>{
     const kind=key==='incomeId'?'income':'expense';
     const options=categories.filter(category=>category.kind===kind).sort((a,b)=>a.name.localeCompare(b.name));
@@ -207,8 +207,8 @@ export function RentalStatements({database,period}:{database:string;period:strin
     </select></label>;
    })}
    <div className="budget-actions"><button disabled={busy||(defaultDraft.incomeId===defaults.incomeId&&defaultDraft.expenseId===defaults.expenseId)} onClick={()=>void run(saveTransferDefaults)}>Save categories</button></div>
-  </div></details></article>}
-  {!preview&&<article><details><summary>Manage properties</summary>
+  </div>
+   <h3>Properties</h3>
    <form className="ledger-controls" onSubmit={e=>{e.preventDefault();void run(addProperty)}}>
     <label>New property name <input required maxLength={100} disabled={busy} value={newProperty} onChange={e=>setNewProperty(e.target.value)}/></label>
     <div className="budget-actions"><button disabled={busy||!newProperty.trim()}>Add property</button></div>
