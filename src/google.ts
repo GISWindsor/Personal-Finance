@@ -251,11 +251,11 @@ export async function initializeDebtHistory(id:string){
  for(const d of debts)if(!history.some(v=>v.debtId===d.id))await saveDebtValue(id,{id:crypto.randomUUID(),debtId:d.id,date,amount:d.balance});
 }
 
-async function deletionRows(id:string,title:string,match:(r:unknown[])=>boolean){
+async function deletionRows(id:string,title:string,match:(r:unknown[])=>boolean,columns=7){
  const p='/'+encodeURIComponent(id),info=await request(p+'?fields=sheets.properties(sheetId,title)');
  const sheet=(info.sheets??[]).find((s:{properties:{title:string}})=>s.properties.title===title);
  if(!sheet)return [];
- const result=await request(p+'/values/'+title+'!A2:G?valueRenderOption=UNFORMATTED_VALUE');
+ const result=await request(p+'/values/'+title+'!A2:'+String.fromCharCode(64+columns)+'?valueRenderOption=UNFORMATTED_VALUE');
  const rows:unknown[][]=result.values??[];
  return rows.map((r,i)=>({r,i})).filter(x=>match(x.r)).reverse().map(x=>({deleteDimension:{range:{sheetId:sheet.properties.sheetId,dimension:'ROWS',startIndex:x.i+1,endIndex:x.i+2}}}));
 }
@@ -864,4 +864,18 @@ export async function saveRentalStatementRows(database:string,rows:SavedStatemen
  if(!updates.length)return;
  await ensureAssetTable(database,'RentalStatementRows',rentalStatementHeader);
  await request('/'+encodeURIComponent(database)+'/values/RentalStatementRows!A1:H:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS','POST',{values:updates.map(row=>[row.id,row.date,row.kind,row.party,row.property,row.description,row.status,row.cents])});
+}
+
+export async function deleteRentalStatementRow(database:string,id:string){
+ await removeRows(database,await deletionRows(database,'RentalStatementRows',row=>row[0]===id));
+}
+
+export async function deleteLegacyRentalProperty(database:string,id:string){
+ if((await loadLedger(database)).some(row=>row.propertyId===id))
+  throw new Error('This property still has transactions. Remove or reassign them before deleting it.');
+ await removeRows(database,await deletionRows(database,'RentalProperties',row=>row[0]===id));
+}
+
+export async function deleteLegacyRentalEntry(database:string,id:string){
+ await removeRows(database,await deletionRows(database,'TransactionRegister',row=>row[0]===id&&typeof row[7]==='string'&&!!row[7],8));
 }

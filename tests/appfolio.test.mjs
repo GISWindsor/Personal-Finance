@@ -21,3 +21,14 @@ test('AppFolio import preserves wrapped descriptions across page breaks and owne
  assert.equal(statementRowIds(rows)[0],statementRowIds([rows[0]])[0]);
  assert.notEqual(...statementRowIds([rows[0],rows[0]]));
 });
+
+test('CSV and TSV rental imports preserve quoted fields and validate directions',async()=>{
+ const {parseRentalDelimited}=await import('../src/appfolio.ts');
+ const [csv]=parseRentalDelimited('Date,Type,Property,Amount,Description\r\n12/01/2026,Owner Disbursement,"Rental, Unit A","($1,234.56)","Owner said ""processed"""',',');
+ assert.equal(csv.cents,-123456);
+ assert.equal(csv.property,'Rental, Unit A');
+ assert.equal(csv.description,'Owner said "processed"');
+ const [tsv]=parseRentalDelimited('Date\tType\tProperty\tAmount\n2026-12-01\tContribution\tRental\t25.10','\t');
+ assert.equal(tsv.cents,2510);
+ assert.throws(()=>parseRentalDelimited('Date,Type,Property,Amount\n2026-12-01,Cash Out,Rental,50',','),/signed amount/);
+});

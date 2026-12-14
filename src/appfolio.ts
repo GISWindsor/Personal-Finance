@@ -69,3 +69,40 @@ export function ownerTransferTotals(rows:StatementRow[],month:string){
  }
  return {income:income/100,expense:expense/100};
 }
+
+export function parseRentalDelimited(text:string,delimiter:','|'\t'):StatementRow[]{
+ const cells:string[][]=[];
+ let row:string[]=[],field='',quoted=false;
+ const input=text.replace(/^\uFEFF/,'');
+ for(let i=0;i<input.length;i++){
+  const char=input[i];
+  if(char==='"'){
+   if(quoted&&input[i+1]==='"'){field+='"';i++}
+   else if(quoted||!field){quoted=!quoted}
+   else throw new Error('Invalid quoted field in the statement.');
+  }else if(!quoted&&char===delimiter){row.push(field.trim());field=''}
+  else if(!quoted&&(char==='\r'||char==='\n')){
+   if(char==='\r'&&input[i+1]==='\n')i++;
+   row.push(field.trim());if(row.some(Boolean))cells.push(row);row=[];field='';
+  }else field+=char;
+ }
+ if(quoted)throw new Error('An imported field has an unclosed quote.');
+ row.push(field.trim());if(row.some(Boolean))cells.push(row);
+ const header=(cells.shift()??[]).map(value=>value.toLowerCase());
+ for(const name of ['date','type','property','amount'])
+  if(!header.includes(name))throw new Error('The file needs Date, Type, Property, and Amount columns.');
+ if(!cells.length)throw new Error('The file has no statement entries.');
+ return cells.map((values,index)=>{
+  const cell=(name:string)=>values[header.indexOf(name)]??'';
+  const rawDate=cell('date'),match=rowStart.exec(rawDate);
+  const date=match?match[3]+'-'+match[1]+'-'+match[2]:rawDate;
+  const kind=kinds.find(value=>value.toLowerCase()===cell('type').toLowerCase().replace(/^owner /,''));
+  const property=cell('property'),amount=cell('amount').replace(/[$,]/g,'').replace(/^\((.*)\)$/,'-$1');
+  const cents=Math.round(Number(amount)*100);
+  if(!kind||!property||!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(Date.parse(date))||new Date(date).toISOString().slice(0,10)!==date||
+   !/^[+-]?\d+(\.\d{1,2})?$/.test(amount)||!Number.isSafeInteger(cents)||
+   (kind==='Cash Out'||kind==='Disbursement'?cents>=0:cents<=0))
+   throw new Error('Check the date, type, property, and signed amount in data row '+(index+1)+'.');
+  return {date,kind,property,cents,party:cell('party'),description:cell('description'),status:cell('status')};
+ });
+}

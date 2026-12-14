@@ -1,8 +1,7 @@
 import {MonthToolbar} from './month-toolbar';
 import {useEffect,useState} from 'react';
-import {ownerTransferTotals,statementRowIds,type StatementKind} from './appfolio';
-import {loadMonth,loadRentalStatementRows,saveMonth,saveRentalStatementRows,type BudgetRow,type SavedStatementRow} from './google';
-import {LedgerView} from './ledger';
+import {ownerTransferTotals,statementRowIds,parseRentalDelimited,type StatementKind} from './appfolio';
+import {loadMonth,loadRentalStatementRows,loadRentalProperties,loadLedger,deleteRentalStatementRow,deleteLegacyRentalProperty,deleteLegacyRentalEntry,type RentalProperty,type LedgerEntry,saveMonth,saveRentalStatementRows,type BudgetRow,type SavedStatementRow} from './google';
 
 const usd=new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'});
 const displayAmount=(cents:number)=>usd.format(cents/100);
@@ -18,22 +17,30 @@ export function RentalStatements({database,period}:{database:string;period:strin
  const [busy,setBusy]=useState(!!database);
  const [error,setError]=useState('');
  const [message,setMessage]=useState('');
- const [legacy,setLegacy]=useState(false);
+ const [oldProperties,setOldProperties]=useState<RentalProperty[]>([]);
+ const [oldEntries,setOldEntries]=useState<LedgerEntry[]>([]);
+ const [propertyToDelete,setPropertyToDelete]=useState('');
+ const [manual,setManual]=useState<{date:string;kind:StatementKind;property:string;party:string;description:string;amount:string}|null>(null);
  const [budget,setBudget]=useState<BudgetRow[]|null>(null);
  const [incomeId,setIncomeId]=useState('');
  const [expenseId,setExpenseId]=useState('');
  useEffect(()=>{
   if(!database)return;
   let live=true;
-  loadRentalStatementRows(database).then(rows=>{if(live)setSaved(rows)})
+  Promise.all([loadRentalStatementRows(database),loadRentalProperties(database),loadLedger(database)]).then(([rows,properties,entries])=>{if(live){setSaved(rows);setOldProperties(properties);setOldEntries(entries)}})
    .catch(e=>{if(live)setError(String(e))}).finally(()=>{if(live)setBusy(false)});
   return()=>{live=false};
  },[database]);
 
  if(!database)return <article><p>Connect a database in Settings.</p></article>;
- const recordedMonths=[...new Set(saved.map(row=>row.date.slice(0,7)))].sort().reverse();
- const properties=[...new Set(saved.map(row=>row.property))].sort();
- const visible=(preview??saved.filter(row=>row.date.startsWith(range==='year'?month.slice(0,4)+'-':month+'-')&&(!property||row.property===property)))
+ const historical:SavedStatementRow[]=oldEntries.filter(row=>row.propertyId&&row.kind!=='transfer').map(row=>({
+  id:'legacy:'+row.id,date:row.date,kind:row.kind==='income'?'Cash In':'Cash Out',property:oldProperties.find(item=>item.id===row.propertyId)?.name??'Previous property',
+  party:'',description:row.name,status:row.cleared?'Completed':'Pending',cents:Math.round(row.amount*100)*(row.kind==='income'?1:-1)
+ }));
+ const all=[...saved,...historical];
+ const recordedMonths=[...new Set(all.map(row=>row.date.slice(0,7)))].sort().reverse();
+ const properties=[...new Set([...all.map(row=>row.property),...oldProperties.map(row=>row.name)])].sort();
+ const visible=(preview??all.filter(row=>row.date.startsWith(range==='year'?month.slice(0,4)+'-':month+'-')&&(!property||row.property===property)))
   .slice().sort((a,b)=>b.date.localeCompare(a.date));
  const known=new Map(saved.map(row=>[row.id,row]));
  const additions=preview?.filter(row=>!known.has(row.id)).length??0;
@@ -50,12 +57,14 @@ export function RentalStatements({database,period}:{database:string;period:strin
  }
 
  async function previewFile(file:File){
-  if(file.size>20*1024*1024)throw new Error('Choose an AppFolio PDF under 20 MB.');
-  const {readAppFolioPdf}=await import('./appfolio-pdf');
-  const rows=await readAppFolioPdf(file);
+  if(file.size>20*1024*1024)throw new Error('Choose a statement file under 20 MB.');
+  const name=file.name.toLowerCase();
+  const rows=name.endsWith('.pdf')
+   ?await (await import('./appfolio-pdf')).readAppFolioPdf(file)
+   :parseRentalDelimited(await file.text(),name.endsWith('.tsv')?'\t':',');
   const ids=statementRowIds(rows);
   setPreview(rows.map((row,index)=>({...row,id:ids[index]})));
-  setBudget(null);
+  setBudget(null);setManual(null);
  }
  async function savePreview(){
   if(!preview)return;
@@ -64,6 +73,33 @@ export function RentalStatements({database,period}:{database:string;period:strin
   if(preview[0]&&month.slice(0,4)!==preview[0].date.slice(0,4))setMonth(preview[0].date.slice(0,7));
   setRange('year');setProperty('');setPreview(null);
   setMessage('Statement saved. Review owner transfers to update Budget.');
+ }
+ async function saveManual(){
+  if(!manual)return;
+  const quote=(value:string)=>'"'+value.replaceAll('"','""')+'"';
+  const {date,kind,property,party,description,amount}=manual;
+  const sign=kind==='Cash Out'||kind==='Disbursement'?'-':'';
+  const [row]=parseRentalDelimited('Date,Type,Property,Party,Description,Amount\n'+[date,kind,property,party,description,sign+amount].map(quote).join(','),',');
+  await saveRentalStatementRows(database,[{...row,id:'manual:'+crypto.randomUUID()}]);
+  setSaved(await loadRentalStatementRows(database));
+  setMonth(date.slice(0,7));setRange('month');setProperty('');setManual(null);
+  setMessage('Manual entry saved.');
+ }
+ async function removeEntry(row:SavedStatementRow){
+  if(!window.confirm('Permanently delete this rental entry? Any Budget actual previously applied remains saved.'))return;
+  if(row.id.startsWith('legacy:')){
+   await deleteLegacyRentalEntry(database,row.id.slice(7));setOldEntries(await loadLedger(database));
+  }else{
+   await deleteRentalStatementRow(database,row.id);setSaved(await loadRentalStatementRows(database));
+  }
+  setBudget(null);setMessage('Rental entry deleted.');
+ }
+ async function removeProperty(){
+  const selected=oldProperties.find(row=>row.id===propertyToDelete);
+  if(!selected||!window.confirm('Permanently delete the old property record for '+selected.name+'?'))return;
+  await deleteLegacyRentalProperty(database,selected.id);
+  setOldProperties(await loadRentalProperties(database));setPropertyToDelete('');setProperty('');
+  setMessage('Old property record deleted.');
  }
  async function openBudgetReview(){
   setIncomeId('');setExpenseId('');setBudget(await loadMonth(database,month));
@@ -88,11 +124,23 @@ export function RentalStatements({database,period}:{database:string;period:strin
   <MonthToolbar month={month} periods={recordedMonths} disabled={busy||!!preview} onChange={value=>{setMonth(value);setBudget(null)}}/>
   <article>
    <div className="panel-heading"><h2>Property statements</h2>
-    <label>AppFolio PDF <input type="file" accept="application/pdf,.pdf" disabled={busy} onChange={e=>{
+    <div className="budget-actions"><label>Import <input type="file" accept=".pdf,.csv,.tsv" disabled={busy||!!manual} onChange={e=>{
      const file=e.target.files?.[0];e.target.value='';
      if(file)void run(()=>previewFile(file));
-    }}/></label>
+    }}/></label><button disabled={busy||!!preview||!!manual} onClick={()=>setManual({date:month+'-01',kind:'Cash In',property:property||properties[0]||'',party:'',description:'',amount:''})}>Add entry</button></div>
    </div>
+   <small>PDF (AppFolio), CSV or TSV. Table files require Date, Type, Property and Amount.</small>
+   {manual&&<form onSubmit={e=>{e.preventDefault();void run(saveManual)}}>
+    <fieldset className="subscription-editor" disabled={busy}><legend>Manual rental entry</legend>
+     <label>Date <input required type="date" value={manual.date} onChange={e=>setManual({...manual,date:e.target.value})}/></label>
+     <label>Type <select value={manual.kind} onChange={e=>setManual({...manual,kind:e.target.value as StatementKind})}>{types.map(type=><option key={type}>{type}</option>)}</select></label>
+     <label>Property <input required list="rental-property-names" value={manual.property} onChange={e=>setManual({...manual,property:e.target.value})}/><datalist id="rental-property-names">{properties.map(name=><option key={name} value={name}/>)}</datalist></label>
+     <label>Amount <input required type="number" min=".01" step=".01" value={manual.amount} onChange={e=>setManual({...manual,amount:e.target.value})}/></label>
+     <label>Party <input value={manual.party} onChange={e=>setManual({...manual,party:e.target.value})}/></label>
+     <label>Description <input value={manual.description} onChange={e=>setManual({...manual,description:e.target.value})}/></label>
+     <div><button>Save entry</button> <button type="button" onClick={()=>setManual(null)}>Cancel</button></div>
+    </fieldset>
+   </form>}
    {error&&<p role="alert" className="metric-negative">{error}</p>}
    {message&&<p role="status">{message}</p>}
    {busy&&<p role="status">Working…</p>}
@@ -105,8 +153,8 @@ export function RentalStatements({database,period}:{database:string;period:strin
     </div>}
    {preview&&<p>{additions} new · {updates} status updates · {preview.length-additions-updates} already saved</p>}
    <div className="subscription-metrics">{types.map((type,index)=><div key={type}><span>{labels[index]}</span><strong>{displayAmount(visible.filter(row=>row.kind===type).reduce((total,row)=>total+row.cents,0))}</strong></div>)}</div>
-   {visible.length>0?<div className="ledger-scroll"><table><thead><tr><th>Date</th><th>Type</th><th>Party</th><th>Property</th><th>Description</th><th>Status</th><th>Amount</th>{preview&&<th>Import</th>}</tr></thead>
-    <tbody>{visible.map(row=><tr key={row.id}><td>{row.date}</td><td>{row.kind}</td><td>{row.party}</td><td>{row.property}</td><td>{row.description}</td><td>{row.status||'—'}</td><td>{displayAmount(row.cents)}</td>{preview&&<td>{!known.has(row.id)?'New':known.get(row.id)?.status!==row.status?'Status update':'Already saved'}</td>}</tr>)}</tbody>
+   {visible.length>0?<div className="ledger-scroll"><table><thead><tr><th>Date</th><th>Type</th><th>Party</th><th>Property</th><th>Description</th><th>Status</th><th>Amount</th>{preview?<th>Import</th>:<><th>Source</th><th>Actions</th></>}</tr></thead>
+    <tbody>{visible.map(row=><tr key={row.id}><td>{row.date}</td><td>{row.kind}</td><td>{row.party}</td><td>{row.property}</td><td>{row.description}</td><td>{row.status||'—'}</td><td>{displayAmount(row.cents)}</td>{preview?<td>{!known.has(row.id)?'New':known.get(row.id)?.status!==row.status?'Status update':'Already saved'}</td>:<><td>{/^(manual|legacy):/.test(row.id)?'Manual':'Imported'}</td><td><button disabled={busy||!!manual} aria-label={'Delete rental entry dated '+row.date} onClick={()=>void run(()=>removeEntry(row))}>Delete</button></td></>}</tr>)}</tbody>
    </table></div>:!busy&&<p>No saved statement entries for this period.</p>}
   </article>
   {!preview&&<article>
@@ -118,6 +166,9 @@ export function RentalStatements({database,period}:{database:string;period:strin
     <div className="budget-actions"><button disabled={busy||(!income&&!expense)} onClick={()=>void run(applyBudget)}>Apply selected actuals</button><button disabled={busy} onClick={()=>setBudget(null)}>Cancel</button></div>
    </div>}
   </article>}
-  <details onToggle={e=>setLegacy(e.currentTarget.open)}><summary>Manual property records</summary>{legacy&&<LedgerView database={database} period={period} rental/>}</details>
+  {!preview&&oldProperties.length>0&&<details><summary>Manage previous property names</summary><div className="ledger-controls">
+   <label>Previous property <select disabled={busy} value={propertyToDelete} onChange={e=>setPropertyToDelete(e.target.value)}><option value="">Select property</option>{oldProperties.map(row=><option key={row.id} value={row.id}>{row.name}{row.active?'':' (archived)'}</option>)}</select></label>
+   <button disabled={busy||!propertyToDelete} onClick={()=>void run(removeProperty)}>Delete old property record</button>
+  </div></details>}
  </section>;
 }
