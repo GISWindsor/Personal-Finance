@@ -354,3 +354,14 @@ main>header .tag{max-width: min(42vw,360px);overflow:hidden;text-overflow:ellips
 }
 .rental-statement-table :is(th,td):nth-child(7) { text-align: right; }
 .rental-statement-table td:nth-child(5) { max-width: 42rem; overflow-wrap: anywhere; }
+
+.forecast-table :is(th,td):not(:first-child) {
+ text-align: right;
+}
+.forecast-table th[scope="row"],
+.forecast-table td {
+ white-space: nowrap;
+}
+.forecast-table td:nth-last-child(-n+2) {
+ font-weight: 600;
+}

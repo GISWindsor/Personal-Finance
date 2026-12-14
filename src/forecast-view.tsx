@@ -34,14 +34,14 @@ export function ForecastView({database,period,periods}:{database:string;period:s
  const final=rows.at(-1)?.cumulative??0;
  const deficits=rows.filter(row=>row.net<0);
  const lowest=rows.reduce<typeof rows[number]|undefined>((current,row)=>!current||row.net<current.net?row:current,undefined);
- return <section className="finance-view">
+ return <section className="finance-view scenario-view forecast-view">
   <MonthToolbar month={start} periods={periods} disabled={false} onChange={month=>{if(month>='1900-01'&&month<='9998-12')setStart(month)}}/>
   {error&&<p role="alert">{error}</p>}
   {!error&&!rows.length&&<p role="status">Loading forecast…</p>}
   {rows.length>0&&<>
-   <div className="cards">
+   <div className="cards scenario-summary">
     <article><small>12-month cash flow</small><strong className={tone(final)}>{money(final)}</strong></article>
-    <article><small>Months with a shortfall</small><strong>{deficits.length}</strong></article>
+    <article><small>Months with a shortfall</small><strong className={deficits.length?'metric-negative':undefined}>{deficits.length}</strong></article>
     {lowest&&<article><small>Lowest month · {formatMonth(lowest.period)}</small><strong className={tone(lowest.net)}>{money(lowest.net)}</strong></article>}
    </div>
    <article>
@@ -52,10 +52,10 @@ export function ForecastView({database,period,periods}:{database:string;period:s
      <small>Uses current minimums and scheduled extra payments as estimates. Enable only if these payments are outside your planned expenses.</small>
     </div>}
     {includeDebt&&!adjust&&<p><small>Includes current debt minimums and scheduled extras. Minimums stay flat for this estimate.</small></p>}
-    <div className="scenario-table-scroll"><table className="scenario-table">
+    <div className="scenario-table-scroll"><table className="scenario-table forecast-table">
      <thead><tr><th>Month</th><th>Planned income</th><th>Planned expenses</th>{includeDebt&&<th>Additional debt</th>}<th>One-time expenses</th><th>Surplus / shortfall</th><th>Running cash flow</th></tr></thead>
      <tbody>{rows.map(row=><tr key={row.period}>
-      <th scope="row">{formatMonth(row.period)}</th><td>{money(row.income)}</td><td>{money(row.expenses)}</td>{includeDebt&&<td>{money(row.debt)}</td>}
+      <th scope="row">{formatMonth(row.period)}</th><td className="income-value">{money(row.income)}</td><td>{money(row.expenses)}</td>{includeDebt&&<td>{money(row.debt)}</td>}
       <td>{adjust?<input type="number" min="0" max="1000000000" step=".01" aria-label={formatMonth(row.period)+' one-time expenses'} value={oneTime[row.period]??''}
        onChange={e=>{const value=e.target.valueAsNumber;setOneTime(previous=>({...previous,[row.period]:Number.isFinite(value)?Math.max(0,Math.min(1e9,value)):0}))}}/>:money(row.oneTime)}</td>
       <td className={tone(row.net)}>{money(row.net)}</td><td className={tone(row.cumulative)}>{money(row.cumulative)}</td>
