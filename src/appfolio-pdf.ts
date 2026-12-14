@@ -4,7 +4,7 @@ import {parseAppFolioStatement,type StatementText} from './appfolio';
 
 GlobalWorkerOptions.workerSrc=workerUrl;
 export async function readAppFolioPdf(file:File){
- const task=getDocument({data:new Uint8Array(await file.arrayBuffer()),isEvalSupported:false});
+ const task=getDocument({data:new Uint8Array(await file.arrayBuffer())});
  try{
   const pdf=await task.promise;
   const pages:StatementText[][]=[];
