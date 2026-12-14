@@ -251,3 +251,15 @@ main>header .tag{max-width: min(42vw,360px);overflow:hidden;text-overflow:ellips
  display: block;
  max-width: 100%;
 }
+
+.ledger-view .ledger-scroll { overflow-x: auto; }
+.ledger-view article + article { margin-top: 1rem; }
+.ledger-controls {
+ display: flex;
+ flex-wrap: wrap;
+ gap: .75rem;
+ margin: 1rem 0;
+}
+.ledger-controls label { display: grid; gap: .25rem; }
+.legacy-subscriptions { margin-top: 1rem; }
+.legacy-subscriptions > button { margin-top: .5rem; }

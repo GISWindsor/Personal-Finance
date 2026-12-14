@@ -337,7 +337,7 @@ export async function importPrivateDatabase(raw:unknown):Promise<string>{
  if(!raw||typeof raw!=='object')throw new Error('Invalid import package');
  const pkg=raw as {format:string;tables:Record<string,unknown[][]>};
  if(pkg.format!=='personal-finance-import-v1'||!pkg.tables)throw new Error('Unsupported import format');
- const allowed=['Metadata','Categories','MonthlyBudget','MinimumBudget','Debts','PaymentSchedule','SourceHistory','SourcePlans','SourceSubscriptions','SourceBudget','SourceDebtSnapshots','Setup','Promotions','MonthVisibility','IncomeSchedules','Assets','AssetValues','DebtValues','AccountLifecycle','Subscriptions','BudgetAllocations','AllocationSchedules','SubscriptionBudgetLinks'];
+ const allowed=['Metadata','Categories','MonthlyBudget','MinimumBudget','Debts','PaymentSchedule','SourceHistory','SourcePlans','SourceSubscriptions','SourceBudget','SourceDebtSnapshots','Setup','Promotions','MonthVisibility','IncomeSchedules','Assets','AssetValues','DebtValues','AccountLifecycle','Subscriptions','BudgetAllocations','AllocationSchedules','SubscriptionBudgetLinks','RentalProperties','TransactionRegister'];
  const entries=Object.entries(pkg.tables);
  if(!['Metadata','Categories','MonthlyBudget'].every(t=>Array.isArray(pkg.tables[t])))throw new Error('Required tables missing');
  for(const [title,rows] of entries){if(!allowed.includes(title)||!Array.isArray(rows)||!rows.length||rows.length>50000||rows.some(r=>!Array.isArray(r)||r.length>100||r.some(v=>v!==null&&typeof v!=='string'&&typeof v!=='boolean'&&!(typeof v==='number'&&Number.isFinite(v)))))throw new Error('Invalid table '+title);}
@@ -469,7 +469,7 @@ export async function exportPrivateDatabase(id:string){
  await validateBudget(id);
  const p='/'+encodeURIComponent(id),info=await request(p+'?fields=sheets.properties.title');
  const titles:string[]=(info.sheets??[]).map((s:{properties:{title:string}})=>s.properties.title);
- const allowed=new Set(['Metadata','Categories','MonthlyBudget','MinimumBudget','Debts','PaymentSchedule','SourceHistory','SourcePlans','SourceSubscriptions','SourceBudget','SourceDebtSnapshots','Setup','Promotions','MonthVisibility','IncomeSchedules','Assets','AssetValues','DebtValues','AccountLifecycle','Subscriptions','BudgetAllocations','AllocationSchedules','SubscriptionBudgetLinks']);
+ const allowed=new Set(['Metadata','Categories','MonthlyBudget','MinimumBudget','Debts','PaymentSchedule','SourceHistory','SourcePlans','SourceSubscriptions','SourceBudget','SourceDebtSnapshots','Setup','Promotions','MonthVisibility','IncomeSchedules','Assets','AssetValues','DebtValues','AccountLifecycle','Subscriptions','BudgetAllocations','AllocationSchedules','SubscriptionBudgetLinks','RentalProperties','TransactionRegister']);
  if(titles.some(t=>!allowed.has(t)))throw new Error('Backup cannot safely include unknown tables: '+titles.filter(t=>!allowed.has(t)).join(', '));
  const data=await request(p+'/values:batchGet?'+titles.map(t=>'ranges='+encodeURIComponent("'"+t+"'")).join('&')+'&valueRenderOption=UNFORMATTED_VALUE');
  const tables:Record<string,unknown[][]>={};
@@ -724,4 +724,124 @@ export async function saveAllocationSchedule(id:string,schedule:AllocationSchedu
  await request('/'+encodeURIComponent(id)+'/values/AllocationSchedules!A1:F:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS','POST',{values:[[key,parentId,start,end,name,cents]]});
  const saved=(await loadAllocationSchedules(id)).find(row=>row.id===key);
  if(!saved||saved.parentId!==parentId||saved.start!==start||saved.end!==end||saved.name!==name||saved.planned!==cents/100)throw new Error('Allocation schedule verification failed');
+}
+
+export type RentalProperty={id:string;name:string;active:boolean};
+const rentalPropertyHeader=['id','name','active'];
+export async function loadRentalProperties(database:string):Promise<RentalProperty[]>{
+ const rows=await optionalTable(database,'RentalProperties',rentalPropertyHeader);
+ const latest=new Map<string,RentalProperty>();
+ for(const [id,name,active] of rows){
+  if(typeof id!=='string'||typeof name!=='string'||typeof active!=='boolean')throw new Error('Invalid rental property');
+  latest.set(id,{id,name,active});
+ }
+ return [...latest.values()];
+}
+export async function saveRentalProperty(database:string,property:RentalProperty){
+ const name=property.name.trim();
+ if(!name||name.length>100)throw new Error('Enter a property name of 1–100 characters.');
+ const properties=await loadRentalProperties(database);
+ if(properties.some(row=>row.id!==property.id&&row.name.toLowerCase()===name.toLowerCase()))
+  throw new Error('A property already has that name.');
+ await ensureAssetTable(database,'RentalProperties',rentalPropertyHeader);
+ await request('/'+encodeURIComponent(database)+'/values/RentalProperties!A1:C:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS','POST',{values:[[property.id,name,property.active]]});
+}
+
+export type LedgerEntry={id:string;date:string;name:string;account:string;kind:'income'|'expense'|'transfer';amount:number;categoryId:string;propertyId:string;cleared:boolean;active:boolean};
+const ledgerHeader=['id','date','description','account','kind','amount_cents','category_id','property_id','cleared','active'];
+function validLedgerEntry(row:LedgerEntry){
+ return !!row.id&&/^\d{4}-\d{2}-\d{2}$/.test(row.date)&&Number.isFinite(Date.parse(row.date))&&new Date(row.date).toISOString().slice(0,10)===row.date&&
+  !!row.name.trim()&&!!row.account.trim()&&['income','expense','transfer'].includes(row.kind)&&
+  Number.isSafeInteger(Math.round(row.amount*100))&&row.amount>0&&typeof row.cleared==='boolean'&&typeof row.active==='boolean';
+}
+export async function loadLedger(database:string):Promise<LedgerEntry[]>{
+ const rows=await optionalTable(database,'TransactionRegister',ledgerHeader);
+ const latest=new Map<string,LedgerEntry>();
+ for(const [id,date,name,account,kind,cents,category,property,cleared,active] of rows){
+  const entry={id,date,name,account,kind,amount:Number(cents)/100,categoryId:category??'',propertyId:property??'',cleared,active} as LedgerEntry;
+  if(typeof id!=='string'||typeof date!=='string'||typeof name!=='string'||typeof account!=='string'||typeof entry.categoryId!=='string'||typeof entry.propertyId!=='string'||!Number.isSafeInteger(cents)||!validLedgerEntry(entry))throw new Error('Invalid transaction record');
+  latest.set(entry.id,entry);
+ }
+ return [...latest.values()].filter(row=>row.active);
+}
+export async function saveLedgerEntry(database:string,entry:LedgerEntry){
+ if(!validLedgerEntry(entry))throw new Error('Enter a valid transaction date, description, account, and positive amount.');
+ if(entry.kind==='transfer'&&(entry.categoryId||entry.propertyId))throw new Error('Transfers cannot have a budget category or rental property.');
+ if(entry.categoryId&&!(await listCategories(database)).some(row=>row.id===entry.categoryId&&row.kind===entry.kind))throw new Error('Select a matching budget category.');
+ if(entry.propertyId&&!(await loadRentalProperties(database)).some(row=>row.id===entry.propertyId))throw new Error('Rental property unavailable.');
+ await ensureAssetTable(database,'TransactionRegister',ledgerHeader);
+ await request('/'+encodeURIComponent(database)+'/values/TransactionRegister!A1:J:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS','POST',{values:[[entry.id,entry.date,entry.name.trim(),entry.account.trim(),entry.kind,Math.round(entry.amount*100),entry.categoryId,entry.propertyId,entry.cleared,entry.active]]});
+}
+
+export function rentalCashFlow(entries:LedgerEntry[],propertyId:string){
+ let income=0,expenses=0;
+ for(const entry of entries){
+  if(!entry.active||entry.propertyId!==propertyId)continue;
+  if(entry.kind==='income')income+=Math.round(entry.amount*100);
+  if(entry.kind==='expense')expenses+=Math.round(entry.amount*100);
+ }
+ return {income:income/100,expenses:expenses/100,net:(income-expenses)/100};
+}
+
+export function reconcileLedger(entries:LedgerEntry[],budget:BudgetRow[]){
+ const byCategory=new Map<string,{total:number;pending:number}>();
+ let uncategorized=0;
+ for(const entry of entries){
+  if(!entry.active||entry.kind==='transfer')continue;
+  const category=budget.find(row=>row.id===entry.categoryId&&row.kind===entry.kind);
+  if(!category){uncategorized++;continue;}
+  // Charges assigned to an included category contribute to its parent's comparison.
+  for(const id of new Set([category.includedIn||category.id,category.id])){
+   const group=byCategory.get(id)??{total:0,pending:0};
+   if(entry.cleared)group.total+=Math.round(entry.amount*100);
+   else group.pending++;
+   byCategory.set(id,group);
+  }
+ }
+ const rows=budget.filter(row=>row.recorded||byCategory.has(row.id)).map(row=>{
+  const {total,pending}=byCategory.get(row.id)??{total:0,pending:0};
+  return {...row,clearedTotal:total/100,pending,difference:row.recorded?(Math.round(row.actual*100)-total)/100:null};
+ });
+ return {rows,uncategorized};
+}
+
+export function parseLegacySubscriptions(rows:unknown[][]){
+ const normalize=(value:unknown)=>String(value??'').trim().toLowerCase().replace(/[^a-z0-9]/g,'');
+ const header=(rows[0]??[]).map(normalize);
+ const col=(...names:string[])=>header.findIndex(value=>names.includes(value));
+ const name=col('name','subscription','subscriptionname','service','merchant');
+ const amount=col('amountcents','pricecents','amount','price','cost','charge','monthlycost');
+ const frequency=col('frequency','cadence','billingfrequency','interval');
+ const renewal=col('renewal','renewaldate','nextdate','nextrenewal','nextbillingdate');
+ const status=col('active','status');
+ const supported=name>=0&&amount>=0&&renewal>=0&&(frequency>=0||header[amount]==='monthlycost');
+ const candidates:Subscription[]=[];
+ let skipped=0;
+ for(const [index,row] of rows.slice(1).entries()){
+  if(!row.some(value=>value!==''&&value!=null))continue;
+  const charge=String(row[amount]??'').trim().replace(/[$,]/g,'');
+  const cadence=normalize(row[frequency]);
+  const state=normalize(row[status]);
+  const subscription={
+   id:'legacy-subscription-'+(index+2),
+   name:String(row[name]??'').trim(),
+   amount:Number(charge)/(header[amount]?.endsWith('cents')?100:1),
+   frequency:({monthly:'monthly',quarterly:'quarterly',annual:'annual',annually:'annual',yearly:'annual'} as Record<string,Subscription['frequency']>)[cadence]??(header[amount]==='monthlycost'?'monthly':''),
+   renewal:String(row[renewal]??'').trim(),
+   active:!['false','inactive','cancelled','canceled'].includes(state)
+  } as Subscription;
+  if(!supported||!charge||!['','active','true','false','inactive','cancelled','canceled'].includes(state)||!validSubscription(subscription)){skipped++;continue;}
+  candidates.push(subscription);
+ }
+ return {candidates,skipped,supported};
+}
+
+export async function loadLegacySubscriptionCandidates(database:string){
+ const path='/'+encodeURIComponent(database);
+ const info=await request(path+'?fields=sheets.properties.title');
+ const exists=(info.sheets??[]).some((sheet:{properties:{title:string}})=>sheet.properties.title==='SourceSubscriptions');
+ if(!exists)return {...parseLegacySubscriptions([]),exists};
+ // FORMATTED_VALUE preserves displayed details in legacy sheets, including ISO dates.
+ const result=await request(path+'/values/SourceSubscriptions?valueRenderOption=FORMATTED_VALUE');
+ return {...parseLegacySubscriptions(result.values??[]),exists};
 }

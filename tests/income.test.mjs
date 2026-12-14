@@ -91,3 +91,37 @@ test('subscription history uses saved revisions without inventing legacy dates',
   {savedAt:null,description:'Charge changed from $10.00 monthly to $12.00 monthly'}
  ]);
 });
+
+test('reconciliation rolls included charges up once and excludes card payments', async () => {
+ const {reconcileLedger,rentalCashFlow}=await import('../src/google.ts');
+ const card={id:'card',name:'Card',kind:'expense',actual:70,recorded:true};
+ const electric={id:'electric',name:'Electric',kind:'expense',includedIn:'card',actual:25,recorded:true};
+ const expense={kind:'expense',categoryId:'electric',amount:25,active:true,cleared:true,propertyId:'house'};
+ const entries=[
+  expense,
+  {...expense,categoryId:'card',amount:45},
+  {...expense,kind:'transfer',amount:70,propertyId:''},
+  {...expense,cleared:false,amount:12},
+  {...expense,categoryId:'',amount:10},
+  {...expense,active:false,amount:100}
+ ];
+ const {rows,uncategorized}=reconcileLedger(entries,[card,electric]);
+ assert.deepEqual(rows.map(row=>[row.id,row.clearedTotal,row.difference,row.pending]),[
+  ['card',70,0,1],['electric',25,0,1]
+ ]);
+ assert.equal(uncategorized,1);
+ assert.deepEqual(rentalCashFlow([expense,{...expense,kind:'income',amount:100}], 'house'),{income:100,expenses:25,net:75});
+});
+
+test('legacy subscription review converts recognized rows and flags incomplete ones', async () => {
+ const {parseLegacySubscriptions}=await import('../src/google.ts');
+ const result=parseLegacySubscriptions([
+  ['Name','Amount cents','Cadence','Next date','Status'],
+  ['Internet','1200','Yearly','2027-01-20','Canceled'],
+  ['Incomplete','1200','Monthly','','Active']
+ ]);
+ assert.equal(result.supported,true);
+ assert.equal(result.skipped,1);
+ assert.deepEqual(result.candidates,[{id:'legacy-subscription-2',name:'Internet',amount:12,frequency:'annual',renewal:'2027-01-20',active:false}]);
+ assert.equal(parseLegacySubscriptions([['Name','Price']]).supported,false);
+});

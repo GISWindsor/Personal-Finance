@@ -56,3 +56,18 @@ Every Wick acceptance or regression assignment should also request a desktop vis
 - Preserve historical monthly allocations and archived records; optional schema additions must round-trip through backups and older databases must remain readable.
 - Sequence: sub-budget foundation, subscription linkage, subscription history/filtering and legacy source review, rental properties, transactions, reconciliation, independent acceptance.
 - Test parent totals unchanged, multiple allocations, over-allocation, archived categories, database switching, backup/restore, and no duplicate expense reporting.
+
+## v0.3 integrated preview
+
+| Feature | Implementation |
+| --- | --- |
+| Subscription register, redesign, renewals and numeric entry | Implemented |
+| Subscription budget linkage and price/status history | Implemented |
+| Monthly and recurring sub-budget management | Implemented |
+| Included expense links and parent amount limits | Implemented |
+| Legacy subscription review and import | Implemented for recognized source columns and complete rows |
+| Subscription sorting, status filtering and search | Implemented |
+| Rental property register and monthly cash flow | Implemented |
+| Manual transaction register and clearance tracking | Implemented |
+| Cross-module reconciliation | Implemented as a comparison of cleared transactions and saved budget actuals |
+| Independent combined functionality, ease-of-use and visual acceptance | Pending |
