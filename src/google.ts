@@ -923,3 +923,24 @@ export async function saveRetirementPlan(database:string,plan:RetirementPlan,act
  const saved=(await loadRetirementPlans(database)).find(row=>row.id===plan.id);
  if(active?JSON.stringify(saved)!==payload:!!saved)throw new Error('Could not verify the retirement plan change.');
 }
+
+export async function importBankEntries(database:string,entries:LedgerEntry[]){
+ if(!entries.length||entries.some(row=>!validLedgerEntry(row)||row.propertyId||!row.active))throw new Error('Check the selected transactions and account name.');
+ const categories=await listCategories(database);
+ for(const row of entries){
+  if(row.categoryId&&!categories.some(category=>category.active&&category.id===row.categoryId&&category.kind===row.kind))
+   throw new Error('A selected category is unavailable. Refresh and review the import.');
+ }
+ const ids=new Set((await loadLedger(database)).map(row=>row.id));
+ const values=entries.filter(row=>!ids.has(row.id)).map(row=>[
+  row.id,row.date,row.name,row.account,row.kind,Math.round(row.amount*100),row.categoryId,'',row.cleared,true
+ ]);
+ if(values.length){
+  await ensureAssetTable(database,'TransactionRegister',ledgerHeader);
+  await request('/'+encodeURIComponent(database)+'/values/TransactionRegister!A1:J:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS','POST',{values});
+ }
+ const verified=await loadLedger(database);
+ const saved=new Set(verified.map(row=>row.id));
+ if(entries.some(row=>!saved.has(row.id)))throw new Error('Import verification failed. Retry the same selection.');
+ return verified;
+}

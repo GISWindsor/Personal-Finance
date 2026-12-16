@@ -1,3 +1,4 @@
+import {BankImport} from './bank-import-view';
 import {useEffect,useState} from 'react';
 import {
  listCategories,loadBudgetPeriods,loadLedger,loadMonth,loadRentalProperties,
@@ -9,6 +10,8 @@ const currency=new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'});
 const money=(amount:number)=>currency.format(amount);
 
 export function LedgerView({database,period,rental}:{database:string;period:string;rental:boolean}){
+ const [importing,setImporting]=useState(false);
+ const [importNotice,setImportNotice]=useState('');
  const [month,setMonth]=useState(period);
  const [properties,setProperties]=useState<RentalProperty[]>([]);
  const [entries,setEntries]=useState<LedgerEntry[]>([]);
@@ -39,7 +42,7 @@ export function LedgerView({database,period,rental}:{database:string;period:stri
   .sort((a,b)=>b.date.localeCompare(a.date)||a.name.localeCompare(b.name));
  const reconciliation=reconcileLedger(monthly,budget);
  const periodOptions=[...new Set([period,month,...months,...entries.map(row=>row.date.slice(0,7))])].sort().reverse();
- const editing=!!entry||!!property;
+ const editing=!!entry||!!property||importing;
 
  async function persist(write:()=>Promise<void>,kind:'property'|'entry'){
   setError('');setBusy(true);
@@ -63,11 +66,13 @@ export function LedgerView({database,period,rental}:{database:string;period:stri
      <label>Month <input type="month" list="ledger-months" value={month} disabled={busy||editing} onChange={e=>{if(e.target.value)setMonth(e.target.value)}}/></label>
      <datalist id="ledger-months">{periodOptions.map(p=><option key={p} value={p}/>)}</datalist>
      {rental?<button disabled={busy||editing} onClick={()=>setProperty({id:crypto.randomUUID(),name:'',active:true})}>Add property</button>:
-      <button disabled={busy||editing} onClick={()=>addEntry()}>Add transaction</button>}
+      <><button disabled={busy||editing} onClick={()=>{setImportNotice('');setImporting(true)}}>Import transactions</button>
+      <button disabled={busy||editing} onClick={()=>addEntry()}>Add transaction</button></>}
     </div>
    </div>
    {error&&<p role="alert">{error}</p>}
    {busy&&<p role="status">Working…</p>}
+   {importNotice&&<p role="status">{importNotice}</p>}
    {property&&<form onSubmit={e=>{e.preventDefault();void persist(()=>saveRentalProperty(database,property),'property')}}>
     <fieldset className="subscription-editor" disabled={busy}>
      <legend>Property details</legend>
@@ -85,6 +90,8 @@ export function LedgerView({database,period,rental}:{database:string;period:stri
     })}</tbody>
    </table></div>)}
   </article>
+  {importing&&<BankImport database={database} entries={entries} categories={categories} onCancel={()=>setImporting(false)}
+   onSaved={(rows,latest,count)=>{setEntries(rows);setMonth(latest);setImporting(false);setImportNotice(count+' transactions imported across the selected dates.')}}/>}
   <article>
    {rental&&<div className="panel-heading"><h3>Property transactions</h3>
     <label>Property <select value={filter} disabled={busy||editing} onChange={e=>setFilter(e.target.value)}>

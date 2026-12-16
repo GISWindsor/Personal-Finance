@@ -385,3 +385,9 @@ main>header .tag{max-width: min(42vw,360px);overflow:hidden;text-overflow:ellips
  max-width: 100%;
 }
 .retirement-view .retirement-results { margin: .75rem 0; }
+
+.bank-import fieldset { padding: 0; border: 0; min-width: 0; }
+.bank-import select { background: #20283a; color: inherit; border: 1px solid #46536a; border-radius: 6px; padding: .45rem; max-width: 16rem; }
+.bank-import .ledger-scroll { margin-top: .75rem; max-height: 55vh; }
+.bank-import td:nth-child(4) { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.bank-import input[type=checkbox] { width: 1rem; height: 1rem; }
