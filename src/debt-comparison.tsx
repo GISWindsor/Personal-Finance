@@ -34,13 +34,7 @@ export function DebtComparison({debts,promotions,events,startMonth}:{debts:Debt[
    <label>Alternative cap <input type="number" min="0" step=".01" value={alternative} placeholder="Optional" onChange={e=>setAlternative(e.target.value)}/></label>
   </div>
   <p><small>Current minimums total {money(minimum)}. Saved payment schedule changes and extra payments apply to both caps. Comparison inputs are temporary.</small></p>
-  {active.length>0?<><details>
-   <summary>Custom payoff order</summary>
-   <ol>{priority.map((id,index)=>{const name=active.find(debt=>debt.id===id)?.name;return <li key={id}>
-    {name} <button disabled={index===0} aria-label={'Move '+name+' up'} onClick={()=>move(index,-1)}>↑</button>{' '}
-    <button disabled={index===priority.length-1} aria-label={'Move '+name+' down'} onClick={()=>move(index,1)}>↓</button>
-   </li>})}</ol>
-  </details>
+  {active.length>0?<>
   <div className="scenario-table-scroll"><table className="scenario-table forecast-table">
    <thead><tr><th scope="col">Strategy</th><th scope="col">Starting cap</th><th scope="col">Payoff month</th><th scope="col">Months</th><th scope="col">Total interest</th><th scope="col">Projection status</th></tr></thead>
    <tbody>{caps.flatMap(({label,value})=>strategies.map(([strategy,name])=>{
@@ -55,6 +49,23 @@ export function DebtComparison({debts,promotions,events,startMonth}:{debts:Debt[
      <td className={warning||!complete?'metric-negative':undefined} style={{whiteSpace:'normal'}}>{warning||(!complete?'Payoff not reached':'Paid off in projection')}</td>
     </tr>;
    }))}</tbody>
-  </table></div></>:<p>There are no active balances or scheduled borrowing to compare.</p>}
+  </table></div>
+  <details style={{marginTop:12}}>
+   <summary>Custom payoff order</summary>
+   <ol style={{maxWidth:420,paddingInlineStart:28}}>
+    {priority.map((id,index)=>{
+     const name=active.find(debt=>debt.id===id)?.name;
+     return <li key={id}>
+      <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:12,padding:'4px 0'}}>
+       <span style={{overflowWrap:'anywhere'}}>{name}</span>
+       <div style={{display:'flex',flexShrink:0,gap:4}}>
+        <button style={{minWidth:32,minHeight:32,padding:0}} disabled={index===0} aria-label={'Move '+name+' up'} onClick={()=>move(index,-1)}>↑</button>
+        <button style={{minWidth:32,minHeight:32,padding:0}} disabled={index===priority.length-1} aria-label={'Move '+name+' down'} onClick={()=>move(index,1)}>↓</button>
+       </div>
+      </div>
+     </li>;
+    })}
+   </ol>
+  </details></>:<p>There are no active balances or scheduled borrowing to compare.</p>}
  </article>;
 }
