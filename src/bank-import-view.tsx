@@ -68,7 +68,7 @@ export function BankImport({database,entries,categories,onCancel,onSaved}:Props)
  function mapping(key:keyof BankColumns,label:string){
   if(!columns||!file)return null;
   return <label>{label}<select value={columns[key]} onChange={e=>setColumns({...columns,[key]:Number(e.target.value)})}>
-   <option value={-1}>{key==='status'||key==='direction'?'Ignore':'Select column'}</option>
+   <option value={-1}>{key==='status'||key==='direction'||key==='type'?'Ignore':'Select column'}</option>
    {file.headers.map((header,index)=><option key={index} value={index}>{header||'Column '+(index+1)}</option>)}
   </select></label>;
  }
@@ -92,7 +92,7 @@ export function BankImport({database,entries,categories,onCancel,onSaved}:Props)
      <option value="signed">Negative expenses</option><option value="reverse">Positive expenses</option><option value="split">Debit and credit columns</option>
     </select></label>
     {split?<>{mapping('debit','Debit')}{mapping('credit','Credit')}</>:<>{mapping('amount','Amount')}{mapping('direction','Debit/credit indicator')}</>}
-    {mapping('status','Status')}
+    {mapping('type','Transfer indicator')}{mapping('status','Status')}
    </div>
    <p><small>Use one file per account. A debit or credit indicator overrides the amount sign. Entries default to cleared unless marked pending.</small></p>
    <button disabled={!account.trim()} onClick={review}>Preview transactions</button></>}
@@ -103,7 +103,7 @@ export function BankImport({database,entries,categories,onCancel,onSaved}:Props)
      <button disabled={busy||!selected.length} onClick={()=>void save()}>Import selected ({selected.length})</button>
     </div>
    </div>
-   <p>{draft.filter(row=>row.duplicate).length} possible duplicates. Check the amounts and mark card payments or transfers before saving.</p>
+   <p>{draft.filter(row=>row.duplicate).length} possible duplicates. {draft.filter(row=>row.kind==='transfer').length} transfers detected. Review card payments and transfers before saving.</p>
    <div className="budget-actions">
     <button disabled={busy} onClick={()=>setDraft(draft.map(row=>({...row,selected:!row.duplicate})))}>Select new only</button>
     <button disabled={busy} onClick={()=>setDraft(draft.map(row=>({...row,selected:false})))}>Clear selection</button>

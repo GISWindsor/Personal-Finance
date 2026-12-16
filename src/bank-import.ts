@@ -1,6 +1,6 @@
 import type {LedgerEntry} from './google';
 
-export type BankColumns={date:number;name:number;amount:number;debit:number;credit:number;status:number;direction:number};
+export type BankColumns={date:number;name:number;amount:number;debit:number;credit:number;status:number;direction:number;type:number};
 export function bankTable(source:string){
  const text=source.replace(/^\uFEFF/,'');
  const delimiter=text.split(/\r?\n/).some(line=>line.includes('\t'))?'\t':',';
@@ -32,7 +32,8 @@ export function bankTable(source:string){
   amount:find('amount','transactionamount','signedamount','amountusd'),
   debit:find('debit','debitamount','withdrawal','withdrawals','moneyout'),
   credit:find('credit','creditamount','deposit','deposits','moneyin'),
-  status:find('status','transactionstatus'),direction:find('debitcredit','creditdebit','transactiontype','type')
+  status:find('status','transactionstatus'),direction:find('creditdebitindicator','debitcreditindicator','debitcredit','creditdebit','transactiontype','type'),
+  type:find('transactiontype','type','typegroup')
  };
  const records=rows.slice(Math.max(headerIndex,0)+1);
  if(!records.length||records.length>5000)throw new Error('Choose an export containing 1–5,000 transactions.');
@@ -72,7 +73,8 @@ export function bankEntry(row:string[],columns:BankColumns,split:boolean,reverse
   if(['credit','cr','deposit','c'].includes(direction))cents=Math.abs(cents);
  }
  if(!cents)throw new Error('Missing or zero amount.');
- const kind:LedgerEntry['kind']=cents<0?'expense':'income';
+ const isTransfer=cell('type').toLowerCase()==='transfer';
+ const kind:LedgerEntry['kind']=isTransfer?'transfer':cents<0?'expense':'income';
  return {date,name,kind,amount:Math.abs(cents)/100,cleared:!/(pending|processing|hold|uncleared)/i.test(cell('status'))};
 }
 
